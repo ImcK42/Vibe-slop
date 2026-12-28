@@ -14,6 +14,28 @@ export function getOffsetDateKey(daysAgo: number): string {
   return getTodayKey(d);
 }
 
+export function getYesterdayKey(todayKey: string = getTodayKey()): string {
+  const [year, month, day] = todayKey.split('-').map(Number);
+  if (!year || !month || !day) return getOffsetDateKey(1);
+  const date = new Date(year, month - 1, day);
+  date.setDate(date.getDate() - 1);
+  return getTodayKey(date);
+}
+
+export function computeNextStreak(
+  prevStreak: number,
+  lastActiveDate: string,
+  today: string = getTodayKey()
+): number {
+  if (lastActiveDate === today) {
+    return Math.max(1, prevStreak);
+  }
+  if (lastActiveDate === getYesterdayKey(today)) {
+    return Math.max(0, prevStreak) + 1;
+  }
+  return 1;
+}
+
 export const TIMER_PRESETS: Record<
   TimerPresetId,
   { id: TimerPresetId; label: string; shortLabel: string; minutes: number; hint: string }
@@ -58,10 +80,6 @@ export const LIST_COLORS = [
 ];
 
 export function createInitialStore(): StudyStore {
-  const today = getTodayKey();
-  const yesterday = getOffsetDateKey(1);
-  const twoDaysAgo = getOffsetDateKey(2);
-
   return {
     lists: [
       { id: 'list-dev', name: 'Программирование', color: '#0F766E' },
@@ -147,47 +165,10 @@ export function createInitialStore(): StudyStore {
         subtasks: [],
       },
     ],
-    sessions: [
-      {
-        id: 'sess-1',
-        taskId: 'task-5',
-        taskTitle: 'Послушать короткий диалог и выписать 3 новые фразы',
-        minutes: 10,
-        completedAt: new Date(Date.now() - 1000 * 60 * 45).toISOString(),
-        dateKey: today,
-        pointsEarned: 35,
-      },
-      {
-        id: 'sess-2',
-        taskId: 'task-6',
-        taskTitle: 'Подготовить список тем на эту неделю',
-        minutes: 5,
-        completedAt: new Date(Date.now() - 1000 * 60 * 180).toISOString(),
-        dateKey: today,
-        pointsEarned: 20,
-      },
-      {
-        id: 'sess-3',
-        taskId: null,
-        taskTitle: 'Конспект по алгоритмам поиска',
-        minutes: 25,
-        completedAt: new Date(Date.now() - 1000 * 60 * 60 * 26).toISOString(),
-        dateKey: yesterday,
-        pointsEarned: 60,
-      },
-      {
-        id: 'sess-4',
-        taskId: null,
-        taskTitle: 'Чтение статьи с разбором примеров',
-        minutes: 15,
-        completedAt: new Date(Date.now() - 1000 * 60 * 60 * 50).toISOString(),
-        dateKey: twoDaysAgo,
-        pointsEarned: 40,
-      },
-    ],
-    focusPoints: 155,
-    streakDays: 3,
-    lastActiveDate: today,
+    sessions: [],
+    focusPoints: 0,
+    streakDays: 0,
+    lastActiveDate: '',
     gacha: createInitialGachaState(),
   };
 }

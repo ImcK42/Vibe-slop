@@ -8,6 +8,7 @@ import {
   GachaRarity,
   NavView,
   RotationCycleDays,
+  SprintRewardSummary,
   StudyList,
   StudyStore,
   StudyTask,
@@ -15,12 +16,22 @@ import {
   TaskSort,
   TimerPresetId,
 } from './types/study';
-import { createInitialStore, getTodayKey, TIMER_PRESETS } from './data/initialData';
+import {
+  computeNextStreak,
+  createInitialStore,
+  getTodayKey,
+  TIMER_PRESETS,
+} from './data/initialData';
 import {
   ANTI_ABUSE_RULES,
   createInitialGachaState,
+  formatBonusPct,
   formatCountdown,
+  getActiveCompanion,
   getActiveRotationInfo,
+  getCompanionBonusPct,
+  getConstellationLevel,
+  getFriendshipInfo,
   getGachaItemById,
   rollWishes,
   TEN_WISH_COST,
@@ -34,11 +45,14 @@ import { DeepFocusView } from './components/DeepFocusView';
 import { ProgressView } from './components/ProgressView';
 import { GachaView } from './components/GachaView';
 import { WishRevealModal } from './components/WishRevealModal';
+import { SprintRewardModal } from './components/SprintRewardModal';
 import { OfflineIndicator } from './components/OfflineIndicator';
 
 const STORAGE_KEY = 'impuls_study_store_v1';
 const THEME_KEY = 'impuls_theme_v1';
 const SFX_KEY = 'impuls_sfx_v1';
+const CHECK_IN_REWARD_WINDOW_MS = 60_000;
+const CHECK_IN_FOCUS_POINTS = 15;
 
 function loadInitialStore(): StudyStore {
   try {
@@ -55,9 +69,22 @@ function loadInitialStore(): StudyStore {
       sessions: Array.isArray(parsed.sessions) ? parsed.sessions : base.sessions,
       focusPoints: typeof parsed.focusPoints === 'number' ? parsed.focusPoints : base.focusPoints,
       streakDays: typeof parsed.streakDays === 'number' ? parsed.streakDays : base.streakDays,
-      lastActiveDate: parsed.lastActiveDate || base.lastActiveDate,
+      lastActiveDate:
+        typeof parsed.lastActiveDate === 'string' ? parsed.lastActiveDate : base.lastActiveDate,
       gacha: parsed.gacha
-        ? { ...createInitialGachaState(), ...parsed.gacha }
+        ? {
+            ...createInitialGachaState(),
+            ...parsed.gacha,
+            activeCompanionId:
+              typeof parsed.gacha.activeCompanionId === 'string' &&
+              parsed.gacha.activeCompanionId.length > 0
+                ? parsed.gacha.activeCompanionId
+                : 'char-noah',
+            friendshipSeconds:
+              parsed.gacha.friendshipSeconds && typeof parsed.gacha.friendshipSeconds === 'object'
+                ? parsed.gacha.friendshipSeconds
+                : {},
+          }
         : createInitialGachaState(),
     };
   } catch {
@@ -101,8 +128,10 @@ export default function App() {
 
   // Attention check-in ("Якорь внимания")
   const [checkInInterval, setCheckInInterval] = useState<CheckInInterval>(5);
-  const [secondsSinceCheckIn, setSecondsSinceCheckIn] = useState<number>(0);
-  const [isCheckInActive, setIsCheckInActive] = useState<boolean>(false);
+  const [checkInState, setCheckInState] = useState<{
+    source: 'auto' | 'manual';
+    triggeredAt: number;
+  } | null>(null);
 
   // Audio state
   const [ambientSound, setAmbientSound] = useState<AmbientSoundType>('off');
@@ -127,6 +156,9 @@ export default function App() {
     highestRarity: GachaRarity;
   } | null>(null);
 
+  // Post-sprint reward modal state
+  const [sprintReward, setSprintReward] = useState<SprintRewardSummary | null>(null);
+
   // Banner rotation & dual slot state
   const [nowMs, setNowMs] = useState<number>(() => Date.now());
   const [selectedBannerSlot, setSelectedBannerSlot] = useState<'primary' | 'rerun'>('primary');
@@ -135,6 +167,38 @@ export default function App() {
   const toastTimerRef = useRef<number | null>(null);
   const rouletteTimeoutsRef = useRef<number[]>([]);
   const focusSecondsAccRef = useRef<number>(0);
+  const bonusFractionCarryRef = useRef<number>(0);
+  const secondsSinceCheckInRef = useRef<number>(0);
+  const timerEndAtRef = useRef<number | null>(null);
+  const lastTickAtRef = useRef<number | null>(null);
+  const pausedRemainingMsRef = useRef<number | null>(null);
+  const pauseElapsedCarryMsRef = useRef<number>(0);
+  const sprintFinishedRef = useRef<boolean>(false);
+  const secondsLeftRef = useRef<number>(TIMER_PRESETS.warmup.minutes * 60);
+  const storeRef = useRef<StudyStore>(store);
+  storeRef.current = store;
+
+  const sprintAccumRef = useRef<{
+    minuteSparks: number;
+    companionBonus: number;
+    companionBonusReason: string;
+    checkInSparks: number;
+    friendshipSecondsAdded: number;
+    startFriendshipLevel: number;
+    companionId: string;
+  }>({
+    minuteSparks: 0,
+    companionBonus: 0,
+    companionBonusReason: '',
+    checkInSparks: 0,
+    friendshipSecondsAdded: 0,
+    startFriendshipLevel: 1,
+    companionId: store.gacha.activeCompanionId,
+  });
+
+  useEffect(() => {
+    secondsLeftRef.current = secondsLeft;
+  }, [secondsLeft]);
 
   const showToast = (msg: string) => {
     setToastMessage(msg);
@@ -220,127 +284,380 @@ export default function App() {
   );
 
   const totalSeconds = TIMER_PRESETS[timerPreset].minutes * 60;
+  const isFocusSprintActive = isRunning && timerPreset !== 'break';
+  const isCheckInActive = checkInState !== null;
+  const checkInHasReward = Boolean(
+    checkInState &&
+      checkInState.source === 'auto' &&
+      nowMs - checkInState.triggeredAt <= CHECK_IN_REWARD_WINDOW_MS
+  );
+
+  // Redirect away from gacha view if a focus sprint starts
+  useEffect(() => {
+    if (isFocusSprintActive && activeView === 'gacha') {
+      setActiveView('focus');
+    }
+  }, [isFocusSprintActive, activeView]);
+
+  const nearestTask = useMemo(() => {
+    if (focusedTask && !focusedTask.completed) return focusedTask;
+    const incomplete = store.tasks.filter((t) => !t.completed);
+    if (incomplete.length === 0) return null;
+    return [...incomplete].sort((a, b) => a.estimatedMinutes - b.estimatedMinutes)[0];
+  }, [focusedTask, store.tasks]);
+
+  const resetSprintAccum = React.useCallback((gachaSnapshot = storeRef.current.gacha) => {
+    const comp = getActiveCompanion(gachaSnapshot);
+    const startSec = gachaSnapshot.friendshipSeconds?.[comp.id] || 0;
+    sprintAccumRef.current = {
+      minuteSparks: 0,
+      companionBonus: 0,
+      companionBonusReason: '',
+      checkInSparks: 0,
+      friendshipSecondsAdded: 0,
+      startFriendshipLevel: getFriendshipInfo(startSec).level,
+      companionId: comp.id,
+    };
+  }, []);
+
+  const clearTimerRefs = React.useCallback(() => {
+    timerEndAtRef.current = null;
+    lastTickAtRef.current = null;
+    pausedRemainingMsRef.current = null;
+    pauseElapsedCarryMsRef.current = 0;
+    sprintFinishedRef.current = false;
+    secondsSinceCheckInRef.current = 0;
+  }, []);
+
+  const startTimerWithRemaining = React.useCallback(
+    (remainingMs: number, carryMs = 0, isFreshSprint = false) => {
+      if (isFreshSprint) {
+        resetSprintAccum();
+      }
+      const now = Date.now();
+      const safeRemaining = Math.max(0, remainingMs);
+      pausedRemainingMsRef.current = null;
+      pauseElapsedCarryMsRef.current = 0;
+      sprintFinishedRef.current = false;
+      timerEndAtRef.current = now + safeRemaining;
+      lastTickAtRef.current = now - carryMs;
+      setSecondsLeft(Math.ceil(safeRemaining / 1000));
+      setIsRunning(true);
+    },
+    [resetSprintAccum]
+  );
 
   // Complete a focus sprint when timer hits zero
-  const handleSprintFinished = React.useCallback(() => {
-    setIsRunning(false);
-    setSecondsSinceCheckIn(0);
-    audioEngine.playSprintFinish(soundEffectsEnabled);
+  const handleSprintFinished = React.useCallback(
+    (finalDelta?: { sparksAdded: number; friendshipSecAdded: number; companionId: string }) => {
+      clearTimerRefs();
+      setIsRunning(false);
+      audioEngine.playSprintFinish(soundEffectsEnabled);
 
-    const preset = TIMER_PRESETS[timerPreset];
-    if (timerPreset === 'break') {
-      showToast('Перерыв закончился. Можно вернуться к следующему короткому шагу.');
-      setTimerPreset('warmup');
-      setSecondsLeft(TIMER_PRESETS.warmup.minutes * 60);
-      return;
-    }
+      const preset = TIMER_PRESETS[timerPreset];
+      if (timerPreset === 'break') {
+        showToast('Перерыв закончился. Можно вернуться к следующему короткому шагу.');
+        setTimerPreset('warmup');
+        setSecondsLeft(TIMER_PRESETS.warmup.minutes * 60);
+        return;
+      }
 
-    const minutes = preset.minutes;
-    const basePoints = minutes <= 5 ? 20 : minutes <= 15 ? 45 : 70;
-    const bonusSparks = minutes <= 5 ? 40 : minutes <= 15 ? 110 : 200;
-    const today = getTodayKey();
-    const taskTitle = focusedTask?.title || 'Свободная фокус-сессия';
+      const currentStore = storeRef.current;
+      const minutes = preset.minutes;
+      const basePoints = minutes <= 5 ? 20 : minutes <= 15 ? 45 : 70;
+      const baseCompletionSparks = minutes <= 5 ? 40 : minutes <= 15 ? 110 : 200;
+      const today = getTodayKey();
+      const nextStreak = computeNextStreak(
+        currentStore.streakDays,
+        currentStore.lastActiveDate,
+        today
+      );
+      const taskTitle = focusedTask?.title || 'Свободная фокус-сессия';
 
-    const newSession: FocusSession = {
-      id: makeId('sess'),
-      taskId: focusedTask?.id || null,
-      taskTitle,
-      minutes,
-      completedAt: new Date().toISOString(),
-      dateKey: today,
-      pointsEarned: basePoints,
-      verified: true,
-    };
+      // Evaluate active companion completion bonus
+      const companion = getActiveCompanion(currentStore.gacha);
+      const constellation = getConstellationLevel(currentStore.gacha, companion.id);
+      const bonusPct = getCompanionBonusPct(companion, constellation);
+      let completionCompanionBonus = 0;
+      let completionBonusReason = '';
 
-    setStore((prev) => ({
-      ...prev,
-      sessions: [newSession, ...prev.sessions],
-      focusPoints: prev.focusPoints + basePoints,
-      streakDays: prev.lastActiveDate === today ? Math.max(1, prev.streakDays) : prev.streakDays + 1,
-      lastActiveDate: today,
-      gacha: {
-        ...prev.gacha,
-        sparks: prev.gacha.sparks + bonusSparks,
-      },
-    }));
+      if (companion.bonus && bonusPct > 0) {
+        const bt = companion.bonus.type;
+        const matches =
+          bt === 'any_sprint' ||
+          (bt === 'warmup_sprint' && minutes === 5) ||
+          (bt === 'long_sprint' && (minutes === 15 || minutes === 25)) ||
+          (bt === 'deep_sprint' && minutes === 25) ||
+          (bt === 'streak_active' && nextStreak >= 2);
+        if (matches) {
+          completionCompanionBonus = Math.round((baseCompletionSparks * bonusPct) / 100);
+          completionBonusReason = companion.bonus.label;
+        }
+      }
 
-    showToast(`Спринт ${minutes} мин засчитан! +${bonusSparks} Искр на молитвы`);
-    setSecondsLeft(preset.minutes * 60);
-  }, [timerPreset, focusedTask, soundEffectsEnabled]);
+      const pendingSparksFromTick = finalDelta?.sparksAdded || 0;
+      const pendingFriendshipFromTick =
+        finalDelta && finalDelta.companionId === companion.id
+          ? finalDelta.friendshipSecAdded
+          : 0;
+      const totalAddedNow = baseCompletionSparks + completionCompanionBonus;
+      const sparksAfter = currentStore.gacha.sparks + pendingSparksFromTick + totalAddedNow;
+      const accum = sprintAccumRef.current;
+      const totalCompanionBonus = accum.companionBonus + completionCompanionBonus;
+      const reasonLabel = completionBonusReason || accum.companionBonusReason;
+      const totalFriendshipSecAfter =
+        (currentStore.gacha.friendshipSeconds?.[companion.id] || 0) + pendingFriendshipFromTick;
+      const friendshipLevelAfter = getFriendshipInfo(totalFriendshipSecAfter).level;
 
-  // Countdown interval + anti-abuse verified focus time tracking (+12 sparks/min!)
+      const rewardSummary: SprintRewardSummary = {
+        taskTitle,
+        minutes,
+        minuteSparks: accum.minuteSparks,
+        completionBonus: baseCompletionSparks,
+        companionBonus: totalCompanionBonus,
+        companionBonusReason: reasonLabel || undefined,
+        checkInSparks: accum.checkInSparks,
+        totalSparks:
+          accum.minuteSparks + baseCompletionSparks + totalCompanionBonus + accum.checkInSparks,
+        pointsEarned: basePoints,
+        sparksAfter,
+        companionId: companion.id,
+        companionName: companion.name,
+        friendshipSecondsAdded: accum.friendshipSecondsAdded,
+        friendshipLevelBefore: accum.startFriendshipLevel,
+        friendshipLevelAfter,
+      };
+
+      const newSession: FocusSession = {
+        id: makeId('sess'),
+        taskId: focusedTask?.id || null,
+        taskTitle,
+        minutes,
+        completedAt: new Date().toISOString(),
+        dateKey: today,
+        pointsEarned: basePoints,
+        verified: true,
+      };
+
+      setStore((prev) => ({
+        ...prev,
+        sessions: [newSession, ...prev.sessions],
+        focusPoints: prev.focusPoints + basePoints,
+        streakDays: nextStreak,
+        lastActiveDate: today,
+        gacha: {
+          ...prev.gacha,
+          sparks: prev.gacha.sparks + totalAddedNow,
+        },
+      }));
+
+      setSprintReward(rewardSummary);
+      resetSprintAccum(currentStore.gacha);
+      setSecondsLeft(preset.minutes * 60);
+    },
+    [clearTimerRefs, resetSprintAccum, timerPreset, focusedTask, soundEffectsEnabled]
+  );
+
+  // Sync remaining time and real elapsed focus seconds/sparks/friendship from Date.now()
+  const syncTimerProgress = React.useCallback(
+    (now: number = Date.now()) => {
+      const endAt = timerEndAtRef.current;
+      const lastTick = lastTickAtRef.current;
+      if (endAt === null || lastTick === null || sprintFinishedRef.current) return;
+
+      const remainingMs = Math.max(0, endAt - now);
+      const nextSecondsLeft = Math.ceil(remainingMs / 1000);
+      setSecondsLeft((prev) => (prev === nextSecondsLeft ? prev : nextSecondsLeft));
+
+      const effectiveNow = Math.min(now, endAt);
+      const elapsedWholeSec = Math.max(0, Math.floor((effectiveNow - lastTick) / 1000));
+      let finalTickDelta:
+        | { sparksAdded: number; friendshipSecAdded: number; companionId: string }
+        | undefined;
+
+      if (elapsedWholeSec > 0) {
+        lastTickAtRef.current = lastTick + elapsedWholeSec * 1000;
+
+        if (timerPreset !== 'break') {
+          const currentStore = storeRef.current;
+          const companion = getActiveCompanion(currentStore.gacha);
+          const constellation = getConstellationLevel(currentStore.gacha, companion.id);
+          const bonusPct = getCompanionBonusPct(companion, constellation);
+
+          focusSecondsAccRef.current += elapsedWholeSec;
+          const earnedMinutes = Math.floor(focusSecondsAccRef.current / 60);
+          if (earnedMinutes > 0) {
+            focusSecondsAccRef.current -= earnedMinutes * 60;
+          }
+
+          const baseMinSparks = earnedMinutes * ANTI_ABUSE_RULES.SPARKS_PER_FOCUS_MINUTE;
+          let bonusMinSparks = 0;
+          if (earnedMinutes > 0 && companion.bonus && bonusPct > 0) {
+            const bt = companion.bonus.type;
+            if (
+              bt === 'focus_minutes' ||
+              (bt === 'streak_active' && currentStore.streakDays >= 2)
+            ) {
+              const rawBonus = (baseMinSparks * bonusPct) / 100 + bonusFractionCarryRef.current;
+              bonusMinSparks = Math.floor(rawBonus + 1e-9);
+              bonusFractionCarryRef.current = Math.max(0, rawBonus - bonusMinSparks);
+              if (bonusMinSparks > 0) {
+                sprintAccumRef.current.companionBonus += bonusMinSparks;
+                sprintAccumRef.current.companionBonusReason = companion.bonus.label;
+              }
+            }
+          }
+
+          if (baseMinSparks > 0) {
+            sprintAccumRef.current.minuteSparks += baseMinSparks;
+          }
+          sprintAccumRef.current.friendshipSecondsAdded += elapsedWholeSec;
+
+          const totalSparksDelta = baseMinSparks + bonusMinSparks;
+          finalTickDelta = {
+            sparksAdded: totalSparksDelta,
+            friendshipSecAdded: elapsedWholeSec,
+            companionId: companion.id,
+          };
+          setStore((prev) => {
+            const prevFriendship = prev.gacha.friendshipSeconds || {};
+            const compSec = (prevFriendship[companion.id] || 0) + elapsedWholeSec;
+            return {
+              ...prev,
+              tasks: focusedTaskId
+                ? prev.tasks.map((t) =>
+                    t.id === focusedTaskId
+                      ? { ...t, verifiedSeconds: (t.verifiedSeconds || 0) + elapsedWholeSec }
+                      : t
+                  )
+                : prev.tasks,
+              gacha: {
+                ...prev.gacha,
+                sparks: prev.gacha.sparks + totalSparksDelta,
+                friendshipSeconds: {
+                  ...prevFriendship,
+                  [companion.id]: compSec,
+                },
+              },
+            };
+          });
+        }
+
+        if (remainingMs > 0 && checkInInterval > 0 && timerPreset !== 'break') {
+          secondsSinceCheckInRef.current += elapsedWholeSec;
+          if (secondsSinceCheckInRef.current >= checkInInterval * 60) {
+            secondsSinceCheckInRef.current = 0;
+            setCheckInState((prev) =>
+              prev?.source === 'auto' ? prev : { source: 'auto', triggeredAt: now }
+            );
+            audioEngine.playCheckInPing(soundEffectsEnabled);
+          }
+        }
+      }
+
+      if (remainingMs <= 0 && !sprintFinishedRef.current) {
+        sprintFinishedRef.current = true;
+        timerEndAtRef.current = null;
+        lastTickAtRef.current = null;
+        pausedRemainingMsRef.current = null;
+        pauseElapsedCarryMsRef.current = 0;
+        secondsSinceCheckInRef.current = 0;
+        setSecondsLeft(0);
+        handleSprintFinished(finalTickDelta);
+      }
+    },
+    [checkInInterval, timerPreset, soundEffectsEnabled, focusedTaskId, handleSprintFinished]
+  );
+
+  // Wall-clock countdown sync + visibility catch-up for background tabs
   useEffect(() => {
     if (!isRunning) return;
 
+    if (timerEndAtRef.current === null || lastTickAtRef.current === null) {
+      const now = Date.now();
+      const startSec = secondsLeftRef.current > 0 ? secondsLeftRef.current : totalSeconds;
+      timerEndAtRef.current = now + startSec * 1000;
+      lastTickAtRef.current = now;
+      sprintFinishedRef.current = false;
+    }
+
     const id = window.setInterval(() => {
-      setSecondsLeft((prev) => {
-        if (prev <= 1) {
-          window.setTimeout(() => handleSprintFinished(), 0);
-          return 0;
-        }
-        return prev - 1;
-      });
+      syncTimerProgress(Date.now());
+    }, 250);
 
-      if (timerPreset !== 'break') {
-        focusSecondsAccRef.current += 1;
-        const grantMinuteSparks = focusSecondsAccRef.current >= 60;
-        if (grantMinuteSparks) {
-          focusSecondsAccRef.current = 0;
-        }
-
-        setStore((prev) => ({
-          ...prev,
-          tasks: focusedTaskId
-            ? prev.tasks.map((t) =>
-                t.id === focusedTaskId
-                  ? { ...t, verifiedSeconds: (t.verifiedSeconds || 0) + 1 }
-                  : t
-              )
-            : prev.tasks,
-          gacha: grantMinuteSparks
-            ? {
-                ...prev.gacha,
-                sparks: prev.gacha.sparks + ANTI_ABUSE_RULES.SPARKS_PER_FOCUS_MINUTE,
-              }
-            : prev.gacha,
-        }));
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === 'visible') {
+        syncTimerProgress(Date.now());
       }
+    };
 
-      if (checkInInterval > 0 && timerPreset !== 'break') {
-        setSecondsSinceCheckIn((prev) => {
-          const next = prev + 1;
-          if (next >= checkInInterval * 60) {
-            setIsCheckInActive(true);
-            audioEngine.playCheckInPing(soundEffectsEnabled);
-            return 0;
-          }
-          return next;
-        });
-      }
-    }, 1000);
-
-    return () => window.clearInterval(id);
-  }, [isRunning, checkInInterval, timerPreset, soundEffectsEnabled, focusedTaskId, handleSprintFinished]);
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+    return () => {
+      window.clearInterval(id);
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
+    };
+  }, [isRunning, syncTimerProgress, totalSeconds]);
 
   // Timer Handlers
   const handleSelectPreset = (preset: TimerPresetId) => {
+    clearTimerRefs();
+    resetSprintAccum();
     setIsRunning(false);
     setTimerPreset(preset);
     setSecondsLeft(TIMER_PRESETS[preset].minutes * 60);
-    setSecondsSinceCheckIn(0);
-    setIsCheckInActive(false);
+    setCheckInState(null);
   };
 
   const handleToggleTimer = () => {
-    if (secondsLeft <= 0) setSecondsLeft(totalSeconds);
-    setIsRunning((prev) => !prev);
+    if (isRunning) {
+      const now = Date.now();
+      syncTimerProgress(now);
+      const endAt = timerEndAtRef.current;
+      const lastTick = lastTickAtRef.current;
+      if (endAt !== null) {
+        pausedRemainingMsRef.current = Math.max(0, endAt - now);
+        pauseElapsedCarryMsRef.current =
+          lastTick !== null ? Math.max(0, Math.min(now, endAt) - lastTick) : 0;
+      }
+      timerEndAtRef.current = null;
+      lastTickAtRef.current = null;
+      setIsRunning(false);
+      return;
+    }
+
+    const isFreshStart = pausedRemainingMsRef.current === null && secondsLeft === totalSeconds;
+    const remainingMs =
+      pausedRemainingMsRef.current !== null && pausedRemainingMsRef.current > 0
+        ? pausedRemainingMsRef.current
+        : (secondsLeft <= 0 ? totalSeconds : secondsLeft) * 1000;
+    const carryMs = pauseElapsedCarryMsRef.current;
+    startTimerWithRemaining(remainingMs, carryMs, isFreshStart || secondsLeft <= 0);
   };
 
   const handleResetTimer = () => {
+    clearTimerRefs();
+    resetSprintAccum();
     setIsRunning(false);
     setSecondsLeft(totalSeconds);
-    setSecondsSinceCheckIn(0);
-    setIsCheckInActive(false);
+    setCheckInState(null);
+  };
+
+  const handleStartNearestSprint = () => {
+    if (nearestTask) {
+      setFocusedTaskId(nearestTask.id);
+    }
+    const preset: TimerPresetId = nearestTask
+      ? nearestTask.estimatedMinutes >= 25
+        ? 'deep'
+        : nearestTask.estimatedMinutes >= 15
+          ? 'sprint'
+          : 'warmup'
+      : 'warmup';
+    clearTimerRefs();
+    setTimerPreset(preset);
+    setCheckInState(null);
+    startTimerWithRemaining(TIMER_PRESETS[preset].minutes * 60 * 1000, 0, true);
+    setActiveView('focus');
   };
 
   // Audio Handlers
@@ -418,13 +735,42 @@ export default function App() {
       !isVerified && recentUnverified.length >= ANTI_ABUSE_RULES.MAX_FULL_UNVERIFIED_CHECKS_IN_WINDOW;
 
     const grantReward = willComplete && !alreadyRewarded;
-    const earnedSparks = grantReward
+    const baseEarnedSparks = grantReward
       ? isVerified
         ? ANTI_ABUSE_RULES.SPARKS_VERIFIED_TASK
         : isSpamBurst
           ? 0
           : ANTI_ABUSE_RULES.SPARKS_UNVERIFIED_TASK
       : 0;
+    const nextStreak = willComplete
+      ? computeNextStreak(store.streakDays, store.lastActiveDate, today)
+      : store.streakDays;
+
+    // Companion passive bonus on task completion
+    const companion = getActiveCompanion(store.gacha);
+    const constellation = getConstellationLevel(store.gacha, companion.id);
+    const bonusPct = getCompanionBonusPct(companion, constellation);
+    const isFirstTaskOfDay = !store.tasks.some(
+      (t) =>
+        t.id !== taskId &&
+        t.completed &&
+        t.completedAt &&
+        getTodayKey(new Date(t.completedAt)) === today
+    );
+    const hasCompletedSubtask = target.subtasks.some((s) => s.completed);
+    let taskCompanionBonus = 0;
+    if (baseEarnedSparks > 0 && companion.bonus && bonusPct > 0) {
+      const bt = companion.bonus.type;
+      const matches =
+        (bt === 'first_task_day' && isFirstTaskOfDay) ||
+        (bt === 'verified_task' && isVerified) ||
+        (bt === 'subtasks_task' && hasCompletedSubtask) ||
+        (bt === 'streak_active' && nextStreak >= 2);
+      if (matches) {
+        taskCompanionBonus = Math.max(1, Math.round((baseEarnedSparks * bonusPct) / 100));
+      }
+    }
+    const earnedSparks = baseEarnedSparks + taskCompanionBonus;
     const pointsDelta = grantReward ? (isVerified ? 25 : isSpamBurst ? 2 : 6) : 0;
 
     setStore((prev) => ({
@@ -440,10 +786,7 @@ export default function App() {
           : t
       ),
       focusPoints: Math.max(0, prev.focusPoints + pointsDelta),
-      streakDays:
-        willComplete && prev.lastActiveDate !== today
-          ? prev.streakDays + 1
-          : Math.max(1, prev.streakDays),
+      streakDays: nextStreak,
       lastActiveDate: willComplete ? today : prev.lastActiveDate,
       gacha: {
         ...prev.gacha,
@@ -460,14 +803,20 @@ export default function App() {
         const nextTodo = store.tasks.find((t) => t.id !== taskId && !t.completed);
         setFocusedTaskId(nextTodo ? nextTodo.id : null);
       }
+      const bonusNote =
+        taskCompanionBonus > 0
+          ? ` (+${taskCompanionBonus} бонус ${companion.name})`
+          : '';
       if (alreadyRewarded) {
         showToast('Задача отмечена повторно (Искры за неё уже получены).');
       } else if (isVerified) {
-        showToast(`Честная задача засчитана! +${earnedSparks} Искр`);
+        showToast(`Честная задача засчитана! +${earnedSparks} Искр${bonusNote}`);
       } else if (isSpamBurst) {
         showToast('Частые отметки без таймера: +0 Искр. Запустите таймер, чтобы копить крутки.');
       } else {
-        showToast(`Отмечено без таймера: +${earnedSparks} Искр. От 3 мин фокуса — +100 Искр.`);
+        showToast(
+          `Отмечено без таймера: +${earnedSparks} Искр${bonusNote}. От 3 мин фокуса — +100 Искр.`
+        );
       }
     }
   };
@@ -528,10 +877,9 @@ export default function App() {
   const handleFocusTask = (taskId: string, startWarmup = false) => {
     setFocusedTaskId(taskId);
     if (startWarmup) {
+      clearTimerRefs();
       setTimerPreset('warmup');
-      setSecondsLeft(TIMER_PRESETS.warmup.minutes * 60);
-      setIsRunning(true);
-      setSecondsSinceCheckIn(0);
+      startTimerWithRemaining(TIMER_PRESETS.warmup.minutes * 60 * 1000, 0, true);
       showToast('Запущен разгон на 5 минут — достаточно просто начать');
     }
   };
@@ -615,39 +963,81 @@ export default function App() {
 
     const finalId = window.setTimeout(() => {
       setHighlightingTaskId(null);
+      clearTimerRefs();
       setFocusedTaskId(chosen.id);
       setTimerPreset('warmup');
       setSecondsLeft(TIMER_PRESETS.warmup.minutes * 60);
       setIsRunning(false);
-      setIsCheckInActive(false);
+      setCheckInState(null);
       showToast(`Выбрана лёгкая задача (${chosen.estimatedMinutes} мин) · Таймер готов на 5 мин`);
     }, steps * 85 + 70);
     rouletteTimeoutsRef.current.push(finalId);
   };
 
   const handleConfirmCheckIn = () => {
-    setIsCheckInActive(false);
-    setSecondsSinceCheckIn(0);
+    const current = checkInState;
+    setCheckInState(null);
+    secondsSinceCheckInRef.current = 0;
     audioEngine.playSubtaskTick(soundEffectsEnabled);
-    setStore((prev) => ({
-      ...prev,
-      focusPoints: prev.focusPoints + 15,
-      gacha: {
-        ...prev.gacha,
-        sparks: prev.gacha.sparks + ANTI_ABUSE_RULES.SPARKS_CHECK_IN,
-      },
-    }));
-    showToast(`Якорь подтверждён! +${ANTI_ABUSE_RULES.SPARKS_CHECK_IN} Искр`);
+
+    const isEligible =
+      current !== null &&
+      current.source === 'auto' &&
+      Date.now() - current.triggeredAt <= CHECK_IN_REWARD_WINDOW_MS;
+
+    if (isEligible) {
+      const currentStore = storeRef.current;
+      const companion = getActiveCompanion(currentStore.gacha);
+      const constellation = getConstellationLevel(currentStore.gacha, companion.id);
+      const bonusPct = getCompanionBonusPct(companion, constellation);
+      const baseSparks = ANTI_ABUSE_RULES.SPARKS_CHECK_IN;
+      let bonusSparks = 0;
+      if (
+        companion.bonus &&
+        bonusPct > 0 &&
+        (companion.bonus.type === 'check_in' ||
+          (companion.bonus.type === 'streak_active' && currentStore.streakDays >= 2))
+      ) {
+        bonusSparks = Math.round((baseSparks * bonusPct) / 100);
+      }
+
+      sprintAccumRef.current.checkInSparks += baseSparks;
+      if (bonusSparks > 0) {
+        sprintAccumRef.current.companionBonus += bonusSparks;
+        sprintAccumRef.current.companionBonusReason = companion.bonus?.label || '';
+      }
+
+      const totalCheckInSparks = baseSparks + bonusSparks;
+      setStore((prev) => ({
+        ...prev,
+        focusPoints: prev.focusPoints + CHECK_IN_FOCUS_POINTS,
+        gacha: {
+          ...prev.gacha,
+          sparks: prev.gacha.sparks + totalCheckInSparks,
+        },
+      }));
+      showToast(
+        bonusSparks > 0
+          ? `Якорь подтверждён! +${CHECK_IN_FOCUS_POINTS} очков и +${totalCheckInSparks} Искр (+${bonusSparks} ${companion.name})`
+          : `Якорь подтверждён! +${CHECK_IN_FOCUS_POINTS} очков и +${totalCheckInSparks} Искр`
+      );
+    } else if (current?.source === 'manual') {
+      showToast('Проверка фокуса пройдена (ручная проверка не даёт наград).');
+    } else {
+      showToast('Фокус подтверждён (окно награды 60 сек истекло).');
+    }
   };
 
   const handleDismissCheckInToEasier = () => {
-    setIsCheckInActive(false);
-    setSecondsSinceCheckIn(0);
+    setCheckInState(null);
+    secondsSinceCheckInRef.current = 0;
     handlePickRandomEasy();
   };
 
   const handleTriggerCheckInNow = () => {
-    setIsCheckInActive(true);
+    setCheckInState((prev) =>
+      prev?.source === 'auto' ? prev : { source: 'manual', triggeredAt: Date.now() }
+    );
     audioEngine.playCheckInPing(soundEffectsEnabled);
   };
 
@@ -746,6 +1136,15 @@ export default function App() {
           : 'Прогресс';
 
   const availableWishes = Math.floor(store.gacha.sparks / WISH_COST);
+  const activeCompanion = getActiveCompanion(store.gacha);
+  const activeCompanionConstellation = getConstellationLevel(store.gacha, activeCompanion.id);
+  const activeCompanionBonusPct = getCompanionBonusPct(
+    activeCompanion,
+    activeCompanionConstellation
+  );
+  const activeCompanionFriendship = getFriendshipInfo(
+    store.gacha.friendshipSeconds?.[activeCompanion.id] || 0
+  );
 
   return (
     <div className="min-h-screen flex bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100">
@@ -763,6 +1162,7 @@ export default function App() {
         ambientSound={ambientSound}
         onQuickToggleSound={handleQuickToggleSound}
         availableWishes={availableWishes}
+        isFocusSprintActive={isFocusSprintActive}
         isOpenMobile={mobileMenuOpen}
         onCloseMobile={() => setMobileMenuOpen(false)}
       />
@@ -840,27 +1240,61 @@ export default function App() {
                   </div>
                 </div>
 
-                <div className="p-4 sm:p-5 space-y-1">
-                  <div className="text-xs text-slate-500 dark:text-slate-400">Искры на молитвы</div>
-                  <div className="font-mono text-xl font-semibold tabular-nums text-amber-600 dark:text-amber-400">
-                    {store.gacha.sparks}
-                  </div>
-                  <div className="text-xs text-slate-500 dark:text-slate-400 tabular-nums">
-                    Доступно круток: {availableWishes}
-                  </div>
-                </div>
+                {isFocusSprintActive ? (
+                  <>
+                    <div className="p-4 sm:p-5 space-y-1">
+                      <div className="text-xs text-slate-500 dark:text-slate-400">
+                        Активный спринт
+                      </div>
+                      <div className="font-mono text-xl font-semibold tabular-nums text-teal-700 dark:text-teal-400">
+                        {String(Math.floor(secondsLeft / 60)).padStart(2, '0')}:
+                        {String(secondsLeft % 60).padStart(2, '0')}
+                      </div>
+                      <div className="text-xs text-slate-500 dark:text-slate-400">
+                        Баннеры скрыты до конца спринта
+                      </div>
+                    </div>
 
-                <div className="p-4 sm:p-5 space-y-1">
-                  <div className="text-xs text-slate-500 dark:text-slate-400">Гарант 5★</div>
-                  <div className="font-mono text-xl font-semibold tabular-nums text-slate-900 dark:text-slate-50">
-                    {store.gacha.pity5} / 90
-                  </div>
-                  <div className="text-xs text-slate-500 dark:text-slate-400">
-                    {store.gacha.guaranteed5050
-                      ? `100% гарант (${activeFeaturedName})`
-                      : 'Активен 50/50'}
-                  </div>
-                </div>
+                    <div className="p-4 sm:p-5 space-y-1">
+                      <div className="text-xs text-slate-500 dark:text-slate-400">
+                        Спутник и дружба
+                      </div>
+                      <div className="font-display text-lg font-semibold text-slate-900 dark:text-slate-50 truncate">
+                        {activeCompanion.name} · ур. {activeCompanionFriendship.level}
+                      </div>
+                      <div className="text-xs text-slate-500 dark:text-slate-400 tabular-nums">
+                        +{formatBonusPct(activeCompanionBonusPct)} ·{' '}
+                        {activeCompanion.bonus?.label || 'Бонус фокуса'}
+                      </div>
+                    </div>
+                  </>
+                ) : (
+                  <>
+                    <div className="p-4 sm:p-5 space-y-1">
+                      <div className="text-xs text-slate-500 dark:text-slate-400">
+                        Искры на молитвы
+                      </div>
+                      <div className="font-mono text-xl font-semibold tabular-nums text-amber-600 dark:text-amber-400">
+                        {store.gacha.sparks}
+                      </div>
+                      <div className="text-xs text-slate-500 dark:text-slate-400 tabular-nums">
+                        Доступно круток: {availableWishes}
+                      </div>
+                    </div>
+
+                    <div className="p-4 sm:p-5 space-y-1">
+                      <div className="text-xs text-slate-500 dark:text-slate-400">Гарант 5★</div>
+                      <div className="font-mono text-xl font-semibold tabular-nums text-slate-900 dark:text-slate-50">
+                        {store.gacha.pity5} / 90
+                      </div>
+                      <div className="text-xs text-slate-500 dark:text-slate-400">
+                        {store.gacha.guaranteed5050
+                          ? `100% гарант (${activeFeaturedName})`
+                          : 'Активен 50/50'}
+                      </div>
+                    </div>
+                  </>
+                )}
               </section>
 
               {/* Balanced 2-Column Workspace */}
@@ -912,10 +1346,11 @@ export default function App() {
                     checkInInterval={checkInInterval}
                     onChangeCheckInInterval={(val) => {
                       setCheckInInterval(val);
-                      setSecondsSinceCheckIn(0);
-                      if (val === 0) setIsCheckInActive(false);
+                      secondsSinceCheckInRef.current = 0;
+                      if (val === 0) setCheckInState(null);
                     }}
                     isCheckInActive={isCheckInActive}
+                    checkInHasReward={checkInHasReward}
                     onConfirmCheckIn={handleConfirmCheckIn}
                     onDismissCheckInToEasier={handleDismissCheckInToEasier}
                     onTriggerCheckInNow={handleTriggerCheckInNow}
@@ -930,8 +1365,11 @@ export default function App() {
                     gacha={store.gacha}
                     activeFeaturedName={activeFeaturedName}
                     countdownText={countdownText}
+                    isFocusSprintActive={isFocusSprintActive}
+                    nearestTask={nearestTask}
                     onWishSingle={() => handleWish(1)}
                     onOpenBanner={() => setActiveView('gacha')}
+                    onStartNearestSprint={handleStartNearestSprint}
                   />
                 </div>
               </div>
@@ -955,6 +1393,7 @@ export default function App() {
               onToggleTimer={handleToggleTimer}
               onResetTimer={handleResetTimer}
               isCheckInActive={isCheckInActive}
+              checkInHasReward={checkInHasReward}
               onConfirmCheckIn={handleConfirmCheckIn}
               onDismissCheckInToEasier={handleDismissCheckInToEasier}
               ambientSound={ambientSound}
@@ -964,7 +1403,7 @@ export default function App() {
             />
           )}
 
-          {activeView === 'gacha' && (
+          {activeView === 'gacha' && !isFocusSprintActive && (
             <GachaView
               gacha={store.gacha}
               rotation={rotation}
@@ -974,9 +1413,13 @@ export default function App() {
               onAdvancePhasePreview={handleAdvancePhasePreview}
               onWish={handleWish}
               onSelectCompanion={handleSelectCompanion}
+              nearestTask={nearestTask}
+              onStartNearestSprint={handleStartNearestSprint}
               onStartFocusToEarn={() => {
                 setActiveView('focus');
-                if (!isRunning) setIsRunning(true);
+                if (!isRunning) {
+                  handleToggleTimer();
+                }
               }}
             />
           )}
@@ -1004,6 +1447,35 @@ export default function App() {
           soundEffectsEnabled={soundEffectsEnabled}
           onClose={() => setWishReveal(null)}
           onSelectCompanion={handleSelectCompanion}
+        />
+      )}
+
+      {sprintReward && (
+        <SprintRewardModal
+          reward={sprintReward}
+          totalFriendshipSeconds={
+            store.gacha.friendshipSeconds?.[sprintReward.companionId] || 0
+          }
+          onGoToWishes={() => {
+            setSprintReward(null);
+            setActiveView('gacha');
+          }}
+          onStartBreak={() => {
+            setSprintReward(null);
+            clearTimerRefs();
+            setTimerPreset('break');
+            setCheckInState(null);
+            startTimerWithRemaining(TIMER_PRESETS.break.minutes * 60 * 1000, 0, true);
+          }}
+          onStartAnotherSprint={() => {
+            setSprintReward(null);
+            const nextPreset: TimerPresetId = timerPreset === 'break' ? 'warmup' : timerPreset;
+            clearTimerRefs();
+            setTimerPreset(nextPreset);
+            setCheckInState(null);
+            startTimerWithRemaining(TIMER_PRESETS[nextPreset].minutes * 60 * 1000, 0, true);
+          }}
+          onClose={() => setSprintReward(null)}
         />
       )}
 

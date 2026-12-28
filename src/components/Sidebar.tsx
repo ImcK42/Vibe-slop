@@ -31,6 +31,7 @@ interface SidebarProps {
   ambientSound: AmbientSoundType;
   onQuickToggleSound: () => void;
   availableWishes: number;
+  isFocusSprintActive?: boolean;
   isOpenMobile: boolean;
   onCloseMobile: () => void;
 }
@@ -49,6 +50,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
   ambientSound,
   onQuickToggleSound,
   availableWishes,
+  isFocusSprintActive = false,
   isOpenMobile,
   onCloseMobile,
 }) => {
@@ -68,7 +70,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
 
   const totalCompleted = tasks.filter((t) => t.completed).length;
 
-  const navItems: { id: NavView; label: string; icon: React.ReactNode; meta?: string }[] = [
+  const allNavItems: { id: NavView; label: string; icon: React.ReactNode; meta?: string }[] = [
     { id: 'tasks', label: 'Список и фокус', icon: <CheckSquare className="w-4 h-4 shrink-0" /> },
     { id: 'focus', label: 'Глубокий фокус', icon: <Crosshair className="w-4 h-4 shrink-0" /> },
     {
@@ -79,6 +81,9 @@ export const Sidebar: React.FC<SidebarProps> = ({
     },
     { id: 'progress', label: 'Прогресс', icon: <BarChart3 className="w-4 h-4 shrink-0" /> },
   ];
+  const navItems = isFocusSprintActive
+    ? allNavItems.filter((item) => item.id !== 'gacha')
+    : allNavItems;
 
   const content = (
     <div className="flex flex-col h-full bg-white dark:bg-slate-900 border-r border-slate-200 dark:border-slate-800">

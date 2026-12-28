@@ -16,6 +16,7 @@ import {
   TimerPresetId,
 } from '../types/study';
 import { TIMER_PRESETS } from '../data/initialData';
+import { ANTI_ABUSE_RULES } from '../data/gachaData';
 import { ConstellationCanvas } from './ConstellationCanvas';
 import { formatTimer } from './FocusCompanion';
 
@@ -35,6 +36,7 @@ interface DeepFocusViewProps {
   onToggleTimer: () => void;
   onResetTimer: () => void;
   isCheckInActive: boolean;
+  checkInHasReward: boolean;
   onConfirmCheckIn: () => void;
   onDismissCheckInToEasier: () => void;
   ambientSound: AmbientSoundType;
@@ -59,6 +61,7 @@ export const DeepFocusView: React.FC<DeepFocusViewProps> = ({
   onToggleTimer,
   onResetTimer,
   isCheckInActive,
+  checkInHasReward,
   onConfirmCheckIn,
   onDismissCheckInToEasier,
   ambientSound,
@@ -97,7 +100,9 @@ export const DeepFocusView: React.FC<DeepFocusViewProps> = ({
                 Якорь внимания: вы всё ещё над этой задачей?
               </p>
               <p className="text-xs text-slate-600 dark:text-slate-300">
-                Короткая отметка помогает не терять нить и добавляет +15 очков потока.
+                {checkInHasReward
+                  ? `Короткая отметка помогает не терять нить и добавляет +15 очков и +${ANTI_ABUSE_RULES.SPARKS_CHECK_IN} Искр.`
+                  : 'Короткая отметка помогает не терять нить. Награда за эту проверку недоступна.'}
               </p>
             </div>
           </div>
@@ -107,7 +112,9 @@ export const DeepFocusView: React.FC<DeepFocusViewProps> = ({
               onClick={onConfirmCheckIn}
               className="px-3.5 py-2 text-xs font-medium rounded-lg bg-teal-700 text-white hover:bg-teal-800 transition-colors whitespace-nowrap"
             >
-              Да, продолжаю (+15)
+              {checkInHasReward
+                ? `Да, продолжаю (+15 очков, +${ANTI_ABUSE_RULES.SPARKS_CHECK_IN} Искр)`
+                : 'Да, продолжаю'}
             </button>
             <button
               type="button"

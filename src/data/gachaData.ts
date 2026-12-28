@@ -40,6 +40,31 @@ export const GACHA_CATALOG: GachaItem[] = [
       'Ищет порядок в хаосе ночного неба. Напоминает, что даже самый большой путь начинается с одной ясной точки.',
     image: '/src/assets/images/char_5_lyra_1798448266365.jpg',
     isFeatured: true,
+    bonus: {
+      type: 'long_sprint',
+      label: 'Спринты 15 и 25 мин',
+      shortHint: 'Усиливает награду за завершение длинного спринта (15 или 25 мин).',
+      basePct: 7,
+      stepPerConstellation: 0.5,
+      maxPct: 10,
+    },
+    quotes: [
+      '«Не нужно видеть всю карту неба. Просто выбери первую звезду.»',
+      '«Пятнадцать минут чистого света лучше, чем час в полумраке.»',
+      '«У тебя уже складывается своё созвездие привычек. Я отмечаю каждую точку.»',
+    ],
+    lore: [
+      {
+        title: 'Сломанный телескоп',
+        text: 'В юности Лира часами злилась, что её линза даёт мутное изображение. Наставник показал ей, что даже с трещиной можно найти главную ось неба — нужно просто перестать отворачиваться после первой неудачи.',
+        unlockLevel: 4,
+      },
+      {
+        title: 'Ночная тетрадь',
+        text: 'Самые дорогие записи Лиры — не расчёты орбит, а короткие пометки «сегодня села за стол, хотя не хотелось». Она считает их доказательством настоящей силы.',
+        unlockLevel: 5,
+      },
+    ],
   },
   {
     id: 'char-morpheus',
@@ -52,6 +77,31 @@ export const GACHA_CATALOG: GachaItem[] = [
       'Хранит в часовых кольцах недосказанные идеи. Помогает собраться, когда голова совсем отказывается включаться.',
     image: '/src/assets/images/char_5_morpheus_1798449204782.jpg',
     isFeatured: true,
+    bonus: {
+      type: 'first_task_day',
+      label: 'Первая задача дня',
+      shortHint: 'Усиливает Искры за первую выполненную задачу за день.',
+      basePct: 7,
+      stepPerConstellation: 0.5,
+      maxPct: 10,
+    },
+    quotes: [
+      '«Самый тяжёлый шаг — открыть глаза и начать первую задачу. Дальше тише.»',
+      '«Хорошая мысль похожа на сон: если не записать сразу, она растает.»',
+      '«Ты возвращаешься сюда даже в сонные дни. Это редкое упорство.»',
+    ],
+    lore: [
+      {
+        title: 'Зал тихих часов',
+        text: 'Морфеус собрал коллекцию остановившихся часов, которые люди бросали на полпути. Каждый раз, когда кто-то доводит первое дело дня до конца, одни из них снова начинают тикать.',
+        unlockLevel: 4,
+      },
+      {
+        title: 'Колыбельная для шума',
+        text: 'Он не гонит тревожные мысли силой, а складывает их в конверт до конца спринта. «Проверим после сигнала — а пока просто работай».',
+        unlockLevel: 5,
+      },
+    ],
   },
   {
     id: 'char-valkyria',
@@ -64,6 +114,31 @@ export const GACHA_CATALOG: GachaItem[] = [
       'Стратег утренних побед. Учит закрывать одну главную задачу до того, как отвлечёт что угодно ещё.',
     image: '/src/assets/images/char_5_valkyria_1798449205101.jpg',
     isFeatured: true,
+    bonus: {
+      type: 'deep_sprint',
+      label: 'Спринт 25 мин',
+      shortHint: 'Усиливает награду за завершение глубокого спринта на 25 минут.',
+      basePct: 7,
+      stepPerConstellation: 0.5,
+      maxPct: 10,
+    },
+    quotes: [
+      '«Одна ясная цель. Один рывок. Всё лишнее подождёт за дверью.»',
+      '«Двадцать пять минут честной битвы стоят целого дня сомнений.»',
+      '«Я вижу твою выдержку. Рядом с тобой даже рассвет приходит точнее.»',
+    ],
+    lore: [
+      {
+        title: 'Первый рубеж',
+        text: 'Когда-то Валькирия пыталась защищать все границы сразу и выгорела за месяц. Тогда она научилась выбирать один участок за раз — и больше не проигрывала.',
+        unlockLevel: 4,
+      },
+      {
+        title: 'Обещание на рассвете',
+        text: 'Перед каждым длинным походом она записывает одну фразу: «Сначала главное». Её меч лёгкий, но привычка — тяжелее стали.',
+        unlockLevel: 5,
+      },
+    ],
   },
   {
     id: 'char-kaito',
@@ -76,6 +151,31 @@ export const GACHA_CATALOG: GachaItem[] = [
       'Спокойный алхимик прилива. Знает цену ровного ритма без выгорания и пустой суеты.',
     image: '/src/assets/images/char_5_kaito_1798449205174.jpg',
     isFeatured: true,
+    bonus: {
+      type: 'focus_minutes',
+      label: 'Каждая минута фокуса',
+      shortHint: 'Добавляет бонус к Искрам за каждую реальную минуту по таймеру.',
+      basePct: 7,
+      stepPerConstellation: 0.5,
+      maxPct: 10,
+    },
+    quotes: [
+      '«Вода не спешит и всё равно точит камень. Просто держи дыхание.»',
+      '«Каждая минута, что ты не отвлёкся, уже работает на тебя.»',
+      '«Мне нравится этот ровный ритм. В нём не нужно себя ломать.»',
+    ],
+    lore: [
+      {
+        title: 'Тихая заводь',
+        text: 'Кайто вырос у бурного моря, но учился концентрации в маленькой заводи. Он говорит, что скорость приходит сама, когда исчезает рябь от лишних вкладок.',
+        unlockLevel: 4,
+      },
+      {
+        title: 'Мера глубины',
+        text: 'Он измеряет день не подвигами, а минутами тишины. Стоит накопить их по капле — и результат неизбежно поднимается, как прилив.',
+        unlockLevel: 5,
+      },
+    ],
   },
 
   // 5★ STANDARD POOL (50/50 LOSS POOL)
@@ -90,6 +190,31 @@ export const GACHA_CATALOG: GachaItem[] = [
       'Спокойный фехтовальщик и библиофил. Учит раскладывать сложные темы на ровные, понятные строки.',
     image: '/src/assets/images/char_5_vain_1798448266033.jpg',
     isStandardFiveStar: true,
+    bonus: {
+      type: 'verified_task',
+      label: 'Честная задача (≥ 3 мин)',
+      shortHint: 'Усиливает Искры за задачу, над которой таймер шёл от 3 минут.',
+      basePct: 7,
+      stepPerConstellation: 0.5,
+      maxPct: 10,
+    },
+    quotes: [
+      '«Порядок на странице рождает порядок в голове. Начнём без спешки.»',
+      '«Не закрывай задачу галочкой ради галочки — побудь с ней хотя бы три минуты.»',
+      '«Редкий читатель возвращается к трудным главам сам. Ты справляешься достойно.»',
+    ],
+    lore: [
+      {
+        title: 'Переплёт без названия',
+        text: 'В архиве Вэйна хранится книга с пустой обложкой. В ней он собирает чужие черновики и ошибки, напоминая: чистовик не появляется без кривых первых строк.',
+        unlockLevel: 4,
+      },
+      {
+        title: 'Ключ от верхних полок',
+        text: 'Самые сложные знания Вэйн открывает только тем, кто не торопится. «Три минуты внимания честнее, чем десять обещаний начать завтра».',
+        unlockLevel: 5,
+      },
+    ],
   },
   {
     id: 'char-aurelia',
@@ -102,6 +227,31 @@ export const GACHA_CATALOG: GachaItem[] = [
       'Носит в фонаре неугасимое тепло любопытства. Помогает зажечь интерес там, где его совсем не осталось.',
     image: '/src/assets/images/char_5_aurelia_1798448266882.jpg',
     isStandardFiveStar: true,
+    bonus: {
+      type: 'streak_active',
+      label: 'Серия от 2 дней',
+      shortHint: 'Когда серия активности 2+ дня, усиливает все заработанные Искры.',
+      basePct: 7,
+      stepPerConstellation: 0.5,
+      maxPct: 10,
+    },
+    quotes: [
+      '«Даже маленькая искра согревает, если приходить к ней каждый день.»',
+      '«Огонёк не погас — значит, вчерашний труд всё ещё греет сегодняшний.»',
+      '«Любопытство — лучшая магия. Рядом с тобой фонарь светит заметно ярче.»',
+    ],
+    lore: [
+      {
+        title: 'Формула тепла',
+        text: 'Аурелия искала эликсир бесконечного вдохновения, но нашла кое-что проще: короткий ежедневный ритуал, который не даёт углю остыть до конца.',
+        unlockLevel: 4,
+      },
+      {
+        title: 'Два дня подряд',
+        text: 'В её мастерской висит записка: «Один день — случайность, два — уже пламя». Она радуется не длине серии, а самому факту возвращения.',
+        unlockLevel: 5,
+      },
+    ],
   },
 
   // 4★ CHARACTERS (4)
@@ -115,6 +265,31 @@ export const GACHA_CATALOG: GachaItem[] = [
     description:
       'Верит в короткие вылазки по 5 минут вместо долгих сборов. Всегда знает, с чего легче начать.',
     image: '/src/assets/images/char_4_noah_1798448267034.jpg',
+    bonus: {
+      type: 'warmup_sprint',
+      label: 'Спринт 5 мин',
+      shortHint: 'Усиливает награду за завершение короткого спринта на 5 минут.',
+      basePct: 3.2,
+      stepPerConstellation: 0.3,
+      maxPct: 5,
+    },
+    quotes: [
+      '«Пять минут — не страшно! Давай просто заглянем в задачу одним глазком.»',
+      '«Видишь? Стоило только тронуться с места, и ветер уже дует в спину.»',
+      '«С тобой даже скучные разминки превращаются в нормальное приключение.»',
+    ],
+    lore: [
+      {
+        title: 'Старый компас',
+        text: 'Компас Ноа никогда не показывает на север — только на самый короткий подъём на тропе. Так он научился не застревать перед высокими перевалами.',
+        unlockLevel: 4,
+      },
+      {
+        title: 'Правило пяти минут',
+        text: 'Он клянётся, что восемь из десяти долгих дел на самом деле начинаются со слов «ну ладно, только на пять минут».',
+        unlockLevel: 5,
+      },
+    ],
   },
   {
     id: 'char-sirena',
@@ -126,6 +301,31 @@ export const GACHA_CATALOG: GachaItem[] = [
     description:
       'Настраивает ритм так, чтобы мысли не разбегались. Её любимый инструмент — ровный фоновый шум.',
     image: '/src/assets/images/char_4_sirena_1798448268352.jpg',
+    bonus: {
+      type: 'check_in',
+      label: 'Якорь внимания',
+      shortHint: 'Усиливает Искры за вовремя подтверждённую автопроверку фокуса.',
+      basePct: 3.2,
+      stepPerConstellation: 0.3,
+      maxPct: 5,
+    },
+    quotes: [
+      '«Послушай паузу между звуками. Возвращаться в ритм проще, чем кажется.»',
+      '«Когда я подаю знак — просто проверь, где сейчас твои мысли. Без упрёков.»',
+      '«Ты отлично держишь темп. В такой тишине хочется остаться надолго.»',
+    ],
+    lore: [
+      {
+        title: 'Нота возвращения',
+        text: 'Сирена заметила, что люди теряют мотивацию не из-за отвлечений, а из-за стыда после них. Поэтому её звонок звучит мягко, как напоминание, а не как тревога.',
+        unlockLevel: 4,
+      },
+      {
+        title: 'Запись дождя',
+        text: 'В её сумке — десятки старых кассет с ровным шумом дождя и ветра. Она говорит, что тишина иногда бывает слишком громкой, и её нужно слегка приглушить.',
+        unlockLevel: 5,
+      },
+    ],
   },
   {
     id: 'char-elena',
@@ -137,6 +337,31 @@ export const GACHA_CATALOG: GachaItem[] = [
     description:
       'Размечает сложный курс на короткие маршруты, чтобы всегда было видно, сколько уже пройдено.',
     image: '/src/assets/images/char_4_elena_1798449205629.jpg',
+    bonus: {
+      type: 'subtasks_task',
+      label: 'Задачи с микрошагами',
+      shortHint: 'Усиливает Искры за задачу, в которой отмечен хотя бы один микрошаг.',
+      basePct: 3.2,
+      stepPerConstellation: 0.3,
+      maxPct: 5,
+    },
+    quotes: [
+      '«Разбей большую гору на три маленьких шага — и дорога сразу покажется короче.»',
+      '«Каждый отмеченный пункт на карте — это уже пройденный километр.»',
+      '«Люблю твои списки. В них всё меньше тумана и всё больше ясных линий.»',
+    ],
+    lore: [
+      {
+        title: 'Белое пятно',
+        text: 'В первой экспедиции Елена испугалась пустой карты. Теперь она всегда ставит на ней хотя бы одну крошечную отметку, прежде чем идти дальше.',
+        unlockLevel: 4,
+      },
+      {
+        title: 'Двойная линия',
+        text: 'Самый любимый момент дня у Елены — не финиш целиком, а строка, где все мелкие пункты наконец складываются в одну законченную дорогу.',
+        unlockLevel: 5,
+      },
+    ],
   },
   {
     id: 'char-ren',
@@ -148,6 +373,31 @@ export const GACHA_CATALOG: GachaItem[] = [
     description:
       'Следит за ходом таймера и бережёт каждую минуту честной концентрации.',
     image: '/src/assets/images/char_4_ren_1798449205381.jpg',
+    bonus: {
+      type: 'any_sprint',
+      label: 'Любой завершённый спринт',
+      shortHint: 'Усиливает награду за завершение спринта на 5, 15 или 25 минут.',
+      basePct: 3.2,
+      stepPerConstellation: 0.3,
+      maxPct: 5,
+    },
+    quotes: [
+      '«Механизм любит точность. Запусти таймер — и я послежу за временем.»',
+      '«Ни одна честная минута не теряется, даже если сегодня всё идёт медленнее.»',
+      '«Надёжный ход шестерёнок. С тобой приятно сверять часы.»',
+    ],
+    lore: [
+      {
+        title: 'Пружина без перетяга',
+        text: 'Рэн говорит, что даже самый крепкий хронометр ломается, если закручивать пружину до отказа. Поэтому он всегда уважает пятиминутные перерывы.',
+        unlockLevel: 4,
+      },
+      {
+        title: 'Точный маятник',
+        text: 'Вместо громких боёв он собирает карманные таймеры, которые тикают едва слышно — только чтобы напоминать: настоящее время идёт прямо сейчас.',
+        unlockLevel: 5,
+      },
+    ],
   },
 
   // 4★ RELICS
@@ -449,9 +699,82 @@ export function getFourStarChanceForPull(nextPullPity: number): number {
   return 0.051;
 }
 
+export const FRIENDSHIP_LEVEL_MINUTES = [0, 5, 15, 30, 60] as const;
+
+export function getConstellationLevel(gacha: GachaState, itemId: string): number {
+  const count = gacha.ownedCounts[itemId] || 0;
+  return count > 0 ? Math.min(6, count - 1) : 0;
+}
+
+export function getActiveCompanion(gacha: GachaState): GachaItem {
+  const found = getGachaItemById(gacha.activeCompanionId);
+  if (found && found.type === 'character') return found;
+  return getGachaItemById('char-noah')!;
+}
+
+export function getCompanionBonusPct(item: GachaItem, constellationLevel: number): number {
+  if (!item.bonus) return 0;
+  const clamped = Math.max(0, Math.min(6, constellationLevel));
+  const raw = item.bonus.basePct + clamped * item.bonus.stepPerConstellation;
+  return Math.min(item.bonus.maxPct, Math.round(raw * 10) / 10);
+}
+
+export function formatBonusPct(pct: number): string {
+  return Number.isInteger(pct) ? `${pct}%` : `${pct.toFixed(1).replace('.', ',')}%`;
+}
+
+export interface FriendshipInfo {
+  level: number; // 1..5
+  seconds: number;
+  minutes: number;
+  currentLevelMin: number;
+  nextLevelMin: number | null;
+  progressPct: number;
+  isMax: boolean;
+}
+
+export function getFriendshipInfo(seconds = 0): FriendshipInfo {
+  const safeSec = Math.max(0, Math.floor(seconds));
+  const minutes = safeSec / 60;
+  let level = 1;
+  for (let i = 0; i < FRIENDSHIP_LEVEL_MINUTES.length; i++) {
+    if (minutes >= FRIENDSHIP_LEVEL_MINUTES[i]) {
+      level = i + 1;
+    }
+  }
+  const currentLevelMin = FRIENDSHIP_LEVEL_MINUTES[level - 1];
+  const isMax = level >= FRIENDSHIP_LEVEL_MINUTES.length;
+  const nextLevelMin = isMax ? null : FRIENDSHIP_LEVEL_MINUTES[level];
+  const progressPct =
+    nextLevelMin === null
+      ? 100
+      : Math.min(
+          100,
+          Math.max(0, ((minutes - currentLevelMin) / (nextLevelMin - currentLevelMin)) * 100)
+        );
+  return {
+    level,
+    seconds: safeSec,
+    minutes: Math.floor(minutes),
+    currentLevelMin,
+    nextLevelMin,
+    progressPct,
+    isMax,
+  };
+}
+
+export function getWishDeficit(sparks: number, targetCost: number = WISH_COST): {
+  neededSparks: number;
+  estimatedMinutes: number;
+} {
+  const neededSparks = Math.max(0, targetCost - Math.max(0, sparks));
+  const estimatedMinutes = Math.ceil(neededSparks / ANTI_ABUSE_RULES.SPARKS_PER_FOCUS_MINUTE);
+  return { neededSparks, estimatedMinutes };
+}
+
 export function createInitialGachaState(): GachaState {
   return {
-    sparks: 1600,
+    sparks: 480,
     pity5: 0,
     pity4: 0,
     guaranteed5050: false,
@@ -467,6 +790,7 @@ export function createInitialGachaState(): GachaState {
     quickCheckTimestamps: [],
     rotationCycleDays: 7,
     rotationPhaseOffset: 0,
+    friendshipSeconds: {},
   };
 }
 

@@ -10,17 +10,27 @@ import {
   CalendarClock,
   Clock,
   RotateCw,
+  Heart,
+  Lock,
+  Play,
+  BookOpen,
 } from 'lucide-react';
-import { BannerDefinition, GachaState, RotationCycleDays } from '../types/study';
+import { BannerDefinition, GachaState, RotationCycleDays, StudyTask } from '../types/study';
 import {
   ActiveRotationInfo,
+  FRIENDSHIP_LEVEL_MINUTES,
   GACHA_CATALOG,
   TEN_WISH_COST,
   WISH_COST,
+  formatBonusPct,
   formatCountdown,
+  getCompanionBonusPct,
+  getConstellationLevel,
   getFiveStarChanceForPull,
+  getFriendshipInfo,
   getGachaItemById,
   getRarityMeta,
+  getWishDeficit,
 } from '../data/gachaData';
 import { renderRelicIcon } from './WishRevealModal';
 
@@ -33,6 +43,8 @@ interface GachaViewProps {
   onAdvancePhasePreview: () => void;
   onWish: (count: 1 | 10) => void;
   onSelectCompanion: (itemId: string) => void;
+  nearestTask: StudyTask | null;
+  onStartNearestSprint: () => void;
   onStartFocusToEarn: () => void;
 }
 
@@ -45,9 +57,12 @@ export const GachaView: React.FC<GachaViewProps> = ({
   onAdvancePhasePreview,
   onWish,
   onSelectCompanion,
+  nearestTask,
+  onStartNearestSprint,
   onStartFocusToEarn,
 }) => {
   const [subTab, setSubTab] = useState<'collection' | 'schedule' | 'history' | 'rules'>('collection');
+  const [inspectedCharId, setInspectedCharId] = useState<string>(gacha.activeCompanionId);
 
   const activeBanner: BannerDefinition =
     selectedBannerSlot === 'rerun' ? rotation.rerun : rotation.primary;
@@ -64,9 +79,21 @@ export const GachaView: React.FC<GachaViewProps> = ({
   const pullsAvailable = Math.floor(gacha.sparks / WISH_COST);
   const pity5Pct = Math.min(100, Math.round((gacha.pity5 / 90) * 100));
   const pity4Pct = Math.min(100, Math.round((gacha.pity4 / 10) * 100));
+  const oneWishDeficit = getWishDeficit(gacha.sparks, WISH_COST);
+  const tenWishDeficit = getWishDeficit(gacha.sparks, TEN_WISH_COST);
 
   const characters = GACHA_CATALOG.filter((i) => i.type === 'character');
   const relics = GACHA_CATALOG.filter((i) => i.type === 'relic');
+  const inspectedChar =
+    characters.find((c) => c.id === inspectedCharId) ||
+    characters.find((c) => c.id === gacha.activeCompanionId) ||
+    characters[0];
+  const inspectedOwned = (gacha.ownedCounts[inspectedChar.id] || 0) > 0;
+  const inspectedConstellation = getConstellationLevel(gacha, inspectedChar.id);
+  const inspectedBonusPct = getCompanionBonusPct(inspectedChar, inspectedConstellation);
+  const inspectedFriendship = getFriendshipInfo(gacha.friendshipSeconds?.[inspectedChar.id] || 0);
+  const inspectedIsCompanion = gacha.activeCompanionId === inspectedChar.id;
+  const inspectedRarityMeta = getRarityMeta(inspectedChar.rarity);
 
   const formatTime = (iso: string) => {
     try {
@@ -284,6 +311,44 @@ export const GachaView: React.FC<GachaViewProps> = ({
                 Копить Искры таймером
               </button>
             </div>
+
+            {/* Deficit & Sprint CTA when sparks are not enough */}
+            {gacha.sparks < WISH_COST ? (
+              <div className="rounded-xl bg-slate-950/85 border border-slate-700/80 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div className="space-y-0.5 min-w-0">
+                  <div className="text-xs font-medium text-slate-100 tabular-nums">
+                    До следующей крутки не хватает{' '}
+                    <span className="font-mono text-amber-300 font-semibold">
+                      {oneWishDeficit.neededSparks} Искр
+                    </span>{' '}
+                    (~{oneWishDeficit.estimatedMinutes} мин фокуса)
+                  </div>
+                  <div className="text-[11px] text-slate-400 truncate">
+                    {nearestTask
+                      ? `Ближайшая задача: ${nearestTask.title}`
+                      : 'Свободный спринт на 5 минут — без лишних настроек'}
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={onStartNearestSprint}
+                  className="inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-lg text-xs font-semibold bg-teal-600 text-white hover:bg-teal-500 transition-colors whitespace-nowrap shrink-0"
+                >
+                  <Play className="w-3.5 h-3.5 shrink-0" />
+                  <span>Начать спринт</span>
+                </button>
+              </div>
+            ) : (
+              gacha.sparks < TEN_WISH_COST && (
+                <div className="text-xs text-slate-300/90 tabular-nums">
+                  До крутки ×10 осталось{' '}
+                  <span className="font-mono text-amber-300 font-medium">
+                    {tenWishDeficit.neededSparks} Искр
+                  </span>{' '}
+                  (~{tenWishDeficit.estimatedMinutes} мин фокуса). Только заработанные Искры.
+                </div>
+              )
+            )}
           </div>
 
           {/* Right: Active Featured 5★ Portrait */}
@@ -384,16 +449,204 @@ export const GachaView: React.FC<GachaViewProps> = ({
         {/* COLLECTION TAB */}
         {subTab === 'collection' && (
           <div className="p-6 space-y-6">
+            {/* Inspected Companion Bonus & Friendship Dossier */}
+            <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/60 p-4 sm:p-5 grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+              <div className="lg:col-span-5 flex items-start gap-4 min-w-0">
+                <div
+                  className={`w-20 sm:w-24 aspect-[3/4] rounded-xl overflow-hidden border-2 shrink-0 bg-slate-900 ${
+                    inspectedOwned
+                      ? inspectedRarityMeta.borderClass
+                      : 'border-slate-300 dark:border-slate-700 grayscale-[70%] opacity-75'
+                  }`}
+                >
+                  {inspectedChar.image && (
+                    <img
+                      src={inspectedChar.image}
+                      alt={inspectedChar.name}
+                      referrerPolicy="no-referrer"
+                      className="w-full h-full object-cover object-top"
+                    />
+                  )}
+                </div>
+
+                <div className="flex-1 min-w-0 space-y-2">
+                  <div>
+                    <div className="flex items-center gap-0.5" style={{ color: inspectedRarityMeta.color }}>
+                      {Array.from({ length: inspectedChar.rarity }).map((_, idx) => (
+                        <Star key={idx} className="w-3.5 h-3.5 fill-current" />
+                      ))}
+                      {inspectedOwned && (
+                        <span className="ml-1.5 font-mono text-xs text-slate-600 dark:text-slate-300">
+                          С{inspectedConstellation}
+                        </span>
+                      )}
+                    </div>
+                    <h4 className="font-display text-lg font-bold text-slate-900 dark:text-slate-50 truncate">
+                      {inspectedChar.name}
+                    </h4>
+                    <div className="text-xs text-slate-500 dark:text-slate-400">
+                      {inspectedChar.title}
+                    </div>
+                  </div>
+
+                  {/* Passive Bonus */}
+                  {inspectedChar.bonus && (
+                    <div className="text-xs space-y-0.5">
+                      <div className="font-semibold text-teal-700 dark:text-teal-400 tabular-nums">
+                        Бонус спутника: +{formatBonusPct(inspectedBonusPct)} Искр
+                        {inspectedConstellation < 6 && (
+                          <span className="font-normal text-slate-500 dark:text-slate-400">
+                            {' '}
+                            (до +{formatBonusPct(inspectedChar.bonus.maxPct)} на С6)
+                          </span>
+                        )}
+                      </div>
+                      <div className="text-[11px] text-slate-600 dark:text-slate-300">
+                        {inspectedChar.bonus.shortHint}
+                      </div>
+                    </div>
+                  )}
+
+                  {/* Friendship Level Bar */}
+                  {inspectedOwned ? (
+                    <div className="space-y-1">
+                      <div className="flex items-center justify-between text-[11px]">
+                        <span className="inline-flex items-center gap-1 font-medium text-slate-800 dark:text-slate-200">
+                          <Heart className="w-3 h-3 text-rose-500 shrink-0" />
+                          <span>Дружба ур. {inspectedFriendship.level} / 5</span>
+                        </span>
+                        <span className="font-mono tabular-nums text-slate-500 dark:text-slate-400">
+                          {inspectedFriendship.isMax
+                            ? `${inspectedFriendship.minutes} мин`
+                            : `${inspectedFriendship.minutes}/${inspectedFriendship.nextLevelMin} мин`}
+                        </span>
+                      </div>
+                      <div className="h-1.5 rounded-full bg-slate-200 dark:bg-slate-800 overflow-hidden">
+                        <div
+                          className="h-full bg-rose-500 transition-all duration-300"
+                          style={{ width: `${inspectedFriendship.progressPct}%` }}
+                        />
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="text-[11px] text-slate-500 dark:text-slate-400">
+                      Получите персонажа в молитвах, чтобы активировать бонус и качать дружбу.
+                    </div>
+                  )}
+
+                  {inspectedOwned && (
+                    <button
+                      type="button"
+                      onClick={() => onSelectCompanion(inspectedChar.id)}
+                      disabled={inspectedIsCompanion}
+                      className={`inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium transition-colors whitespace-nowrap ${
+                        inspectedIsCompanion
+                          ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300 border border-emerald-300 dark:border-emerald-800'
+                          : 'bg-teal-700 text-white hover:bg-teal-800'
+                      }`}
+                    >
+                      {inspectedIsCompanion && <Check className="w-3.5 h-3.5 shrink-0" />}
+                      <span>
+                        {inspectedIsCompanion ? 'Активный спутник' : 'Поставить на экран'}
+                      </span>
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              {/* Quotes & Lore */}
+              <div className="lg:col-span-7 grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs">
+                <div className="space-y-2">
+                  <div className="font-semibold text-slate-900 dark:text-slate-100">
+                    Реплики (открываются за дружбу)
+                  </div>
+                  <div className="space-y-2">
+                    {(inspectedChar.quotes || []).map((quote, idx) => {
+                      const reqLevel = idx + 1;
+                      const unlocked = inspectedOwned && inspectedFriendship.level >= reqLevel;
+                      return (
+                        <div
+                          key={idx}
+                          className={`p-2.5 rounded-lg border ${
+                            unlocked
+                              ? 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-200'
+                              : 'bg-slate-100/80 dark:bg-slate-900/40 border-dashed border-slate-300 dark:border-slate-800 text-slate-400 dark:text-slate-500'
+                          }`}
+                        >
+                          {unlocked ? (
+                            <p className="leading-relaxed">{quote}</p>
+                          ) : (
+                            <div className="flex items-center gap-1.5">
+                              <Lock className="w-3 h-3 shrink-0" />
+                              <span>
+                                Уровень дружбы {reqLevel} ({FRIENDSHIP_LEVEL_MINUTES[reqLevel - 1]}{' '}
+                                мин фокуса)
+                              </span>
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                <div className="space-y-2">
+                  <div className="inline-flex items-center gap-1.5 font-semibold text-slate-900 dark:text-slate-100">
+                    <BookOpen className="w-3.5 h-3.5 text-slate-400" />
+                    <span>История персонажа</span>
+                  </div>
+                  <div className="space-y-2">
+                    {(inspectedChar.lore || []).map((entry, idx) => {
+                      const unlocked =
+                        inspectedOwned && inspectedFriendship.level >= entry.unlockLevel;
+                      return (
+                        <div
+                          key={idx}
+                          className={`p-2.5 rounded-lg border ${
+                            unlocked
+                              ? 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-200'
+                              : 'bg-slate-100/80 dark:bg-slate-900/40 border-dashed border-slate-300 dark:border-slate-800 text-slate-400 dark:text-slate-500'
+                          }`}
+                        >
+                          {unlocked ? (
+                            <div className="space-y-1">
+                              <div className="font-semibold text-slate-900 dark:text-slate-100">
+                                {entry.title}
+                              </div>
+                              <p className="leading-relaxed text-[11px] text-slate-600 dark:text-slate-300">
+                                {entry.text}
+                              </p>
+                            </div>
+                          ) : (
+                            <div className="flex items-center gap-1.5">
+                              <Lock className="w-3 h-3 shrink-0" />
+                              <span>
+                                «{entry.title}» — ур. {entry.unlockLevel} (
+                                {FRIENDSHIP_LEVEL_MINUTES[entry.unlockLevel - 1]} мин)
+                              </span>
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              </div>
+            </div>
+
             <div className="space-y-3">
               <h3 className="font-display text-sm font-semibold text-slate-900 dark:text-slate-100">
-                Персонажи (6 пятизвёздочных и 4 четырёхзвёздочных)
+                Персонажи (нажмите на карточку, чтобы открыть бонус и историю)
               </h3>
               <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-4">
                 {characters.map((char) => {
                   const count = gacha.ownedCounts[char.id] || 0;
                   const owned = count > 0;
                   const constellation = owned ? Math.min(6, count - 1) : 0;
+                  const bonusPct = getCompanionBonusPct(char, constellation);
+                  const friendship = getFriendshipInfo(gacha.friendshipSeconds?.[char.id] || 0);
                   const isCompanion = gacha.activeCompanionId === char.id;
+                  const isInspected = inspectedChar.id === char.id;
                   const rMeta = getRarityMeta(char.rarity);
                   const isCurrentlyOnBanner =
                     rotation.primary.featuredFiveStarId === char.id ||
@@ -402,10 +655,21 @@ export const GachaView: React.FC<GachaViewProps> = ({
                   return (
                     <div
                       key={char.id}
-                      className={`rounded-xl overflow-hidden border flex flex-col justify-between ${
+                      onClick={() => setInspectedCharId(char.id)}
+                      role="button"
+                      tabIndex={0}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter' || e.key === ' ') {
+                          e.preventDefault();
+                          setInspectedCharId(char.id);
+                        }
+                      }}
+                      className={`rounded-xl overflow-hidden border flex flex-col justify-between text-left cursor-pointer transition-all ${
+                        isInspected ? 'ring-2 ring-teal-500 ring-offset-2 dark:ring-offset-slate-900' : ''
+                      } ${
                         owned
                           ? rMeta.borderClass
-                          : 'border-slate-200 dark:border-slate-800 opacity-70 grayscale-[65%]'
+                          : 'border-slate-200 dark:border-slate-800 opacity-75 grayscale-[60%]'
                       } bg-slate-900 text-white`}
                     >
                       <div className="relative aspect-[3/4] overflow-hidden">
@@ -417,7 +681,7 @@ export const GachaView: React.FC<GachaViewProps> = ({
                             className="w-full h-full object-cover object-top"
                           />
                         )}
-                        <div className="absolute inset-0 bg-gradient-to-t from-slate-950 via-transparent to-transparent" />
+                        <div className="absolute inset-0 bg-gradient-to-t from-slate-950 via-slate-950/20 to-transparent" />
                         <div className="absolute bottom-0 inset-x-0 p-3 space-y-0.5">
                           <div className="flex items-center gap-0.5" style={{ color: rMeta.color }}>
                             {Array.from({ length: char.rarity }).map((_, idx) => (
@@ -432,14 +696,19 @@ export const GachaView: React.FC<GachaViewProps> = ({
                               </span>
                             )}
                           </div>
+                          {char.bonus && (
+                            <div className="text-[11px] text-teal-300 truncate tabular-nums">
+                              +{formatBonusPct(bonusPct)} · {char.bonus.label}
+                            </div>
+                          )}
                           <div className="text-[11px] text-slate-300 truncate">
-                            {isCurrentlyOnBanner
-                              ? 'Сейчас в баннере'
-                              : char.isStandardFiveStar
-                                ? 'Стандарт 5★ (50/50)'
-                                : char.isFeatured
-                                  ? 'Ивентовый · ждёт рерана'
-                                  : char.title}
+                            {owned
+                              ? `Дружба ур. ${friendship.level} (${friendship.minutes} мин)`
+                              : isCurrentlyOnBanner
+                                ? 'Сейчас в баннере'
+                                : char.isStandardFiveStar
+                                  ? 'Стандарт 5★ (50/50)'
+                                  : 'Ждёт рерана'}
                           </div>
                         </div>
                       </div>
@@ -448,7 +717,11 @@ export const GachaView: React.FC<GachaViewProps> = ({
                         {owned ? (
                           <button
                             type="button"
-                            onClick={() => onSelectCompanion(char.id)}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              onSelectCompanion(char.id);
+                              setInspectedCharId(char.id);
+                            }}
                             disabled={isCompanion}
                             className={`w-full inline-flex items-center justify-center gap-1 py-1.5 px-2 rounded-lg text-[11px] font-medium transition-colors whitespace-nowrap ${
                               isCompanion
@@ -755,12 +1028,25 @@ export const GachaView: React.FC<GachaViewProps> = ({
                   · <strong>Бонус за спринт:</strong> 5 мин → +40 Искр, 15 мин → +110, 25 мин →
                   +200 Искр.
                 </li>
-                <li>· <strong>Якорь внимания:</strong> +80 Искр за подтверждение фокуса.</li>
+                <li>
+                  · <strong>Якорь внимания:</strong> +80 Искр и +15 очков за автопроверку (в течение 60 сек).
+                </li>
                 <li>
                   · <strong>Честная задача (≥ 3 мин таймера):</strong> +100 Искр (однократно).
                 </li>
                 <li>
                   · <strong>Без таймера:</strong> +10 Искр (после 3 быстрых кликов за 10 мин — 0).
+                </li>
+                <li>
+                  · <strong>Бонус спутника:</strong> 5★ дают 7–10%, 4★ — 3,2–5% к Искрам за своё
+                  условие (усиливается на С1–С6).
+                </li>
+                <li>
+                  · <strong>Дружба:</strong> растёт за реальные минуты фокуса с активным спутником
+                  и открывает его реплики и историю.
+                </li>
+                <li>
+                  · <strong>Никаких покупок:</strong> крутки доступны только за заработанные Искры.
                 </li>
               </ul>
             </div>

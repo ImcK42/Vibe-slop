@@ -18,7 +18,7 @@ import {
   TimerPresetId,
 } from '../types/study';
 import { TIMER_PRESETS, } from '../data/initialData';
-import { WISH_COST } from '../data/gachaData';
+import { ANTI_ABUSE_RULES, WISH_COST } from '../data/gachaData';
 import { ConstellationCanvas } from './ConstellationCanvas';
 import { GachaCard } from './GachaCard';
 
@@ -40,6 +40,7 @@ interface FocusCompanionProps {
   checkInInterval: CheckInInterval;
   onChangeCheckInInterval: (interval: CheckInInterval) => void;
   isCheckInActive: boolean;
+  checkInHasReward: boolean;
   onConfirmCheckIn: () => void;
   onDismissCheckInToEasier: () => void;
   onTriggerCheckInNow: () => void;
@@ -54,8 +55,11 @@ interface FocusCompanionProps {
   gacha: GachaState;
   activeFeaturedName: string;
   countdownText: string;
+  isFocusSprintActive: boolean;
+  nearestTask: StudyTask | null;
   onWishSingle: () => void;
   onOpenBanner: () => void;
+  onStartNearestSprint: () => void;
 }
 
 export function formatTimer(totalSec: number): string {
@@ -83,6 +87,7 @@ export const FocusCompanion: React.FC<FocusCompanionProps> = ({
   checkInInterval,
   onChangeCheckInInterval,
   isCheckInActive,
+  checkInHasReward,
   onConfirmCheckIn,
   onDismissCheckInToEasier,
   onTriggerCheckInNow,
@@ -97,8 +102,11 @@ export const FocusCompanion: React.FC<FocusCompanionProps> = ({
   gacha,
   activeFeaturedName,
   countdownText,
+  isFocusSprintActive,
+  nearestTask,
   onWishSingle,
   onOpenBanner,
+  onStartNearestSprint,
 }) => {
   const [companionTab, setCompanionTab] = React.useState<'gacha' | 'constellation'>('gacha');
   const progress = totalSeconds > 0 ? (totalSeconds - secondsLeft) / totalSeconds : 0;
@@ -121,54 +129,69 @@ export const FocusCompanion: React.FC<FocusCompanionProps> = ({
 
   return (
     <div className="space-y-4">
-      {/* Companion Visual Switcher: Gacha Wish Card vs Constellation Map */}
-      <div className="space-y-2">
-        <div className="grid grid-cols-2 gap-1 p-1 bg-slate-200/70 dark:bg-slate-800/80 rounded-lg">
-          <button
-            type="button"
-            onClick={() => setCompanionTab('gacha')}
-            className={`py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap ${
-              companionTab === 'gacha'
-                ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-50 shadow-xs'
-                : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
-            }`}
-          >
-            Молитвы{availablePulls > 0 ? ` (${availablePulls})` : ''}
-          </button>
-          <button
-            type="button"
-            onClick={() => setCompanionTab('constellation')}
-            className={`py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap ${
-              companionTab === 'constellation'
-                ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-50 shadow-xs'
-                : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
-            }`}
-          >
-            Созвездие задач
-          </button>
-        </div>
+      {/* Companion Visual Switcher: hidden during active focus sprints */}
+      {isFocusSprintActive ? (
+        <ConstellationCanvas
+          tasks={tasks}
+          lists={lists}
+          focusedTaskId={focusedTask?.id || null}
+          onSelectTask={onSelectTask}
+          timerProgress={progress}
+          isTimerRunning={isRunning}
+          lastCompletedTaskId={lastCompletedTaskId}
+          compact
+        />
+      ) : (
+        <div className="space-y-2">
+          <div className="grid grid-cols-2 gap-1 p-1 bg-slate-200/70 dark:bg-slate-800/80 rounded-lg">
+            <button
+              type="button"
+              onClick={() => setCompanionTab('gacha')}
+              className={`py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap ${
+                companionTab === 'gacha'
+                  ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-50 shadow-xs'
+                  : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
+              }`}
+            >
+              Молитвы{availablePulls > 0 ? ` (${availablePulls})` : ''}
+            </button>
+            <button
+              type="button"
+              onClick={() => setCompanionTab('constellation')}
+              className={`py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap ${
+                companionTab === 'constellation'
+                  ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-50 shadow-xs'
+                  : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
+              }`}
+            >
+              Созвездие задач
+            </button>
+          </div>
 
-        {companionTab === 'gacha' ? (
-          <GachaCard
-            gacha={gacha}
-            activeFeaturedName={activeFeaturedName}
-            countdownText={countdownText}
-            onWishSingle={onWishSingle}
-            onOpenBanner={onOpenBanner}
-          />
-        ) : (
-          <ConstellationCanvas
-            tasks={tasks}
-            lists={lists}
-            focusedTaskId={focusedTask?.id || null}
-            onSelectTask={onSelectTask}
-            timerProgress={progress}
-            isTimerRunning={isRunning}
-            lastCompletedTaskId={lastCompletedTaskId}
-            compact
-          />
-        )}
-      </div>
+          {companionTab === 'gacha' ? (
+            <GachaCard
+              gacha={gacha}
+              activeFeaturedName={activeFeaturedName}
+              countdownText={countdownText}
+              nearestTask={nearestTask}
+              onWishSingle={onWishSingle}
+              onOpenBanner={onOpenBanner}
+              onStartNearestSprint={onStartNearestSprint}
+            />
+          ) : (
+            <ConstellationCanvas
+              tasks={tasks}
+              lists={lists}
+              focusedTaskId={focusedTask?.id || null}
+              onSelectTask={onSelectTask}
+              timerProgress={progress}
+              isTimerRunning={isRunning}
+              lastCompletedTaskId={lastCompletedTaskId}
+              compact
+            />
+          )}
+        </div>
+      )}
 
       {/* 2. Focus Sprint & Attention Anchor Panel */}
       <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl divide-y divide-slate-200 dark:divide-slate-800">
@@ -245,7 +268,9 @@ export const FocusCompanion: React.FC<FocusCompanionProps> = ({
                 onClick={onConfirmCheckIn}
                 className="px-3 py-1.5 text-xs font-medium rounded-lg bg-teal-700 text-white hover:bg-teal-800 transition-colors whitespace-nowrap"
               >
-                Да, я в потоке (+15)
+                {checkInHasReward
+                  ? `Да, я в потоке (+15 очков, +${ANTI_ABUSE_RULES.SPARKS_CHECK_IN} Искр)`
+                  : 'Да, я в потоке'}
               </button>
               <button
                 type="button"
