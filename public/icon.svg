@@ -1,0 +1,27 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#0F172A"/>
+      <stop offset="100%" stop-color="#1E293B"/>
+    </linearGradient>
+    <linearGradient id="accent" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#2DD4BF"/>
+      <stop offset="100%" stop-color="#0F766E"/>
+    </linearGradient>
+  </defs>
+  <rect width="512" height="512" rx="112" fill="url(#bg)"/>
+  <circle cx="256" cy="256" r="168" fill="none" stroke="#14B8A6" stroke-opacity="0.22" stroke-width="10"/>
+  <path d="M256 88 A168 168 0 0 1 404 176" fill="none" stroke="#2DD4BF" stroke-width="14" stroke-linecap="round"/>
+  <!-- Stylized geometric fox-spirit emblem -->
+  <path d="M168 238 L152 138 L224 198 Z" fill="#F8FAFC"/>
+  <path d="M174 220 L166 164 L208 202 Z" fill="#14B8A6"/>
+  <path d="M344 238 L360 138 L288 198 Z" fill="#F8FAFC"/>
+  <path d="M338 220 L346 164 L304 202 Z" fill="#14B8A6"/>
+  <ellipse cx="256" cy="276" rx="102" ry="86" fill="#F8FAFC"/>
+  <circle cx="218" cy="272" r="14" fill="#0F172A"/>
+  <circle cx="294" cy="272" r="14" fill="#0F172A"/>
+  <circle cx="222" cy="267" r="4.5" fill="#FFFFFF"/>
+  <circle cx="298" cy="267" r="4.5" fill="#FFFFFF"/>
+  <ellipse cx="256" cy="296" rx="11" ry="8" fill="#0F172A"/>
+  <path d="M196 346 Q256 376 316 346 L310 368 Q256 396 202 368 Z" fill="url(#accent)"/>
+</svg>

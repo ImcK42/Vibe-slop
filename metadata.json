@@ -1,0 +1,6 @@
+{
+  "name": "Импульс — задачи и фокус для учёбы",
+  "description": "Интерактивный список для учёбы с микроспринтами, живой картой прогресса, якорями внимания и фоновым звуком.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
