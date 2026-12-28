@@ -2,9 +2,33 @@
 @custom-variant dark (&:where(.dark, .dark *));
 
 @theme {
-  --font-display: "Manrope", system-ui, -apple-system, sans-serif;
+  --font-display: "Unbounded", "Manrope", system-ui, -apple-system, sans-serif;
   --font-sans: "IBM Plex Sans", system-ui, -apple-system, sans-serif;
   --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+}
+
+/* Сумеречная игровая тема: заметно светлее обычной тёмной */
+:root.dark,
+section.dark {
+  --color-slate-50: #f6f4ff;
+  --color-slate-100: #ece9ff;
+  --color-slate-200: #dbd7fa;
+  --color-slate-300: #cac6f0;
+  --color-slate-400: #b1ade0;
+  --color-slate-500: #9a96cc;
+  --color-slate-600: #7773ae;
+  --color-slate-700: #565391;
+  --color-slate-800: #44427a;
+  --color-slate-900: #343463;
+  --color-slate-950: #282a52;
+  --color-teal-100: #ece8ff;
+  --color-teal-200: #d9d2ff;
+  --color-teal-300: #c3b8ff;
+  --color-teal-400: #ab9dff;
+  --color-teal-600: #7f6cf0;
+  --color-teal-700: #6a55dc;
+  --color-teal-800: #5a46c4;
+  --color-teal-950: #3d3580;
 }
 
 @layer base {

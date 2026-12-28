@@ -202,7 +202,7 @@ export const TaskListPanel: React.FC<TaskListPanelProps> = ({
                     }`}
                   >
                     <Crosshair className="w-3.5 h-3.5 shrink-0" />
-                    <span>{isFocused ? 'В фокусе' : 'В фокус'}</span>
+                    <span className="sr-only sm:not-sr-only">{isFocused ? 'В фокусе' : 'В фокус'}</span>
                   </button>
                 )}
 

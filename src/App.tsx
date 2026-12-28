@@ -38,6 +38,7 @@ import {
   WISH_COST,
 } from './data/gachaData';
 import { audioEngine } from './utils/audioEngine';
+import { Arena } from './components/Arena';
 import { Sidebar } from './components/Sidebar';
 import { TaskListPanel } from './components/TaskListPanel';
 import { FocusCompanion } from './components/FocusCompanion';
@@ -49,7 +50,7 @@ import { SprintRewardModal } from './components/SprintRewardModal';
 import { OfflineIndicator } from './components/OfflineIndicator';
 
 const STORAGE_KEY = 'impuls_study_store_v1';
-const THEME_KEY = 'impuls_theme_v1';
+const THEME_KEY = 'impuls_theme_v2';
 const SFX_KEY = 'impuls_sfx_v1';
 const CHECK_IN_REWARD_WINDOW_MS = 60_000;
 const CHECK_IN_FOCUS_POINTS = 15;
@@ -111,9 +112,9 @@ export default function App() {
       const saved = localStorage.getItem(THEME_KEY);
       if (saved === 'dark') return true;
       if (saved === 'light') return false;
-      return false;
+      return true;
     } catch {
-      return false;
+      return true;
     }
   });
 
@@ -1207,95 +1208,32 @@ export default function App() {
         <main className="flex-1 w-full max-w-[1280px] mx-auto px-4 sm:px-6 lg:px-8 py-6">
           {activeView === 'tasks' && (
             <div className="space-y-6">
-              {/* 4-Column Flat KPI Summary Strip */}
-              <section
-                aria-label="Сводка прогресса"
-                className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl grid grid-cols-2 lg:grid-cols-4 divide-y lg:divide-y-0 divide-x divide-slate-200 dark:divide-slate-800"
-              >
-                <div className="p-4 sm:p-5 space-y-2">
-                  <div className="flex items-center justify-between text-xs text-slate-500 dark:text-slate-400">
-                    <span>Сделано в списке</span>
-                    <span className="font-mono tabular-nums text-slate-700 dark:text-slate-300">
-                      {scopePct}%
-                    </span>
-                  </div>
-                  <div className="font-mono text-xl font-semibold tabular-nums text-slate-900 dark:text-slate-50">
-                    {completedInScope} / {scopedTasks.length}
-                  </div>
-                  <div className="h-1.5 w-full rounded-full bg-slate-100 dark:bg-slate-800 overflow-hidden">
-                    <div
-                      className="h-full bg-emerald-600 dark:bg-emerald-500 transition-all duration-300"
-                      style={{ width: `${scopePct}%` }}
-                    />
-                  </div>
-                </div>
-
-                <div className="p-4 sm:p-5 space-y-1">
-                  <div className="text-xs text-slate-500 dark:text-slate-400">В фокусе сегодня</div>
-                  <div className="font-mono text-xl font-semibold tabular-nums text-slate-900 dark:text-slate-50">
-                    {todayMinutes} мин
-                  </div>
-                  <div className="text-xs text-slate-500 dark:text-slate-400">
-                    {isRunning ? 'Идёт активный спринт' : '+12 Искр за минуту'}
-                  </div>
-                </div>
-
-                {isFocusSprintActive ? (
-                  <>
-                    <div className="p-4 sm:p-5 space-y-1">
-                      <div className="text-xs text-slate-500 dark:text-slate-400">
-                        Активный спринт
-                      </div>
-                      <div className="font-mono text-xl font-semibold tabular-nums text-teal-700 dark:text-teal-400">
-                        {String(Math.floor(secondsLeft / 60)).padStart(2, '0')}:
-                        {String(secondsLeft % 60).padStart(2, '0')}
-                      </div>
-                      <div className="text-xs text-slate-500 dark:text-slate-400">
-                        Баннеры скрыты до конца спринта
-                      </div>
-                    </div>
-
-                    <div className="p-4 sm:p-5 space-y-1">
-                      <div className="text-xs text-slate-500 dark:text-slate-400">
-                        Спутник и дружба
-                      </div>
-                      <div className="font-display text-lg font-semibold text-slate-900 dark:text-slate-50 truncate">
-                        {activeCompanion.name} · ур. {activeCompanionFriendship.level}
-                      </div>
-                      <div className="text-xs text-slate-500 dark:text-slate-400 tabular-nums">
-                        +{formatBonusPct(activeCompanionBonusPct)} ·{' '}
-                        {activeCompanion.bonus?.label || 'Бонус фокуса'}
-                      </div>
-                    </div>
-                  </>
-                ) : (
-                  <>
-                    <div className="p-4 sm:p-5 space-y-1">
-                      <div className="text-xs text-slate-500 dark:text-slate-400">
-                        Искры на молитвы
-                      </div>
-                      <div className="font-mono text-xl font-semibold tabular-nums text-amber-600 dark:text-amber-400">
-                        {store.gacha.sparks}
-                      </div>
-                      <div className="text-xs text-slate-500 dark:text-slate-400 tabular-nums">
-                        Доступно круток: {availableWishes}
-                      </div>
-                    </div>
-
-                    <div className="p-4 sm:p-5 space-y-1">
-                      <div className="text-xs text-slate-500 dark:text-slate-400">Гарант 5★</div>
-                      <div className="font-mono text-xl font-semibold tabular-nums text-slate-900 dark:text-slate-50">
-                        {store.gacha.pity5} / 90
-                      </div>
-                      <div className="text-xs text-slate-500 dark:text-slate-400">
-                        {store.gacha.guaranteed5050
-                          ? `100% гарант (${activeFeaturedName})`
-                          : 'Активен 50/50'}
-                      </div>
-                    </div>
-                  </>
-                )}
-              </section>
+              <Arena
+                focusedTask={focusedTask}
+                onPickRandomEasy={handlePickRandomEasy}
+                onToggleSubtask={handleToggleSubtask}
+                onCompleteFocusedTask={handleCompleteFocusedTask}
+                onOpenDeepFocus={() => setActiveView('focus')}
+                timerPreset={timerPreset}
+                onSelectPreset={handleSelectPreset}
+                secondsLeft={secondsLeft}
+                totalSeconds={totalSeconds}
+                isRunning={isRunning}
+                onToggleTimer={handleToggleTimer}
+                onResetTimer={handleResetTimer}
+                isCheckInActive={isCheckInActive}
+                checkInHasReward={checkInHasReward}
+                onConfirmCheckIn={handleConfirmCheckIn}
+                onDismissCheckInToEasier={handleDismissCheckInToEasier}
+                gacha={store.gacha}
+                bannerCharacter={activeFeaturedChar}
+                isFocusSprintActive={isFocusSprintActive}
+                onWishSingle={() => handleWish(1)}
+                onOpenBanner={() => setActiveView('gacha')}
+                todayMinutes={todayMinutes}
+                doneCount={completedInScope}
+                taskCount={scopedTasks.length}
+              />
 
               {/* Balanced 2-Column Workspace */}
               <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
