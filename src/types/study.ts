@@ -43,6 +43,50 @@ export interface CompanionLoreEntry {
   unlockLevel: number;
 }
 
+export type ConstellationTier = 1 | 2 | 3 | 4 | 5 | 6;
+
+export type ConstellationSkillKind =
+  | 'bonus_pct'
+  | 'quote'
+  | 'streak_shield'
+  | 'frame_and_bonus'
+  | 'first_long_sprint'
+  | 'checkin_in_long_sprint'
+  | 'first_task_day_sparks'
+  | 'first_sprint_day_sparks'
+  | 'first_deep_sprint'
+  | 'ten_min_focus'
+  | 'first_verified_task'
+  | 'five_min_task_sparks'
+  | 'streak_first_sprint'
+  | 'first_warmup_sprint'
+  | 'first_sprint_points'
+  | 'first_checkin_day'
+  | 'checkin_window_bonus'
+  | 'first_subtask_task'
+  | 'three_subtasks_sparks';
+
+export interface ConstellationSkill {
+  tier: ConstellationTier;
+  title: string;
+  description: string;
+  kind: ConstellationSkillKind;
+  value?: number;
+  quote?: string;
+  frameLabel?: string;
+}
+
+export type RelicBonusType = 'deep_sprint' | 'focus_minutes' | 'any_task';
+
+export interface RelicEffectSpec {
+  type: RelicBonusType;
+  label: string;
+  shortHint: string;
+  basePct: number;
+  stepPct: number;
+  maxPct: number;
+}
+
 export interface GachaItem {
   id: string;
   name: string;
@@ -57,6 +101,9 @@ export interface GachaItem {
   bonus?: CompanionBonusSpec;
   quotes?: string[]; // 3 short lines unlocked at friendship Lv 1, 2, 3
   lore?: CompanionLoreEntry[]; // 2 short stories unlocked at friendship Lv 4, 5
+  constellations?: ConstellationSkill[]; // 6 unique/tiered skills for C1..C6
+  c6FrameClass?: string; // Decorative portrait frame class unlocked at C6
+  relicEffect?: RelicEffectSpec; // Equippable gear bonus for 4★ relics
 }
 
 export type RotationCycleDays = 3 | 7 | 14;
@@ -81,6 +128,7 @@ export interface GachaPullResult {
   isNew: boolean;
   constellationLevel: number; // 0..6 for characters
   refundSparks: number;
+  starDustAwarded?: number; // Awarded for character duplicates past C6
   pityAtPull: number;
   fiftyFiftyOutcome: FiftyFiftyOutcome;
   bannerName?: string;
@@ -103,6 +151,12 @@ export interface GachaState {
   rotationCycleDays: RotationCycleDays;
   rotationPhaseOffset: number; // Lets user preview/test next rotation phase
   friendshipSeconds?: Record<string, number>; // itemId -> real focus seconds spent together
+  starDust?: number; // Progression currency (40 sparks = 10 dust, or duplicates past C6)
+  characterLevels?: Record<string, number>; // itemId -> character level (1..10)
+  streakShieldUsedWeek?: string; // ISO week key when weekly missed-day shield was consumed
+  dailySkillTriggers?: Record<string, string>; // skillTriggerKey -> YYYY-MM-DD of last trigger
+  equippedRelicId?: string | null; // Single 4★ relic equipped on the active companion
+  relicDustMigrated?: boolean; // One-time flag ensuring existing 3★ relic copies are converted once
 }
 
 export interface SprintRewardSummary {
@@ -112,6 +166,10 @@ export interface SprintRewardSummary {
   completionBonus: number;
   companionBonus: number;
   companionBonusReason?: string;
+  relicBonus?: number;
+  relicBonusName?: string;
+  skillBonusSparks?: number;
+  skillBonusLabel?: string;
   checkInSparks: number;
   totalSparks: number;
   pointsEarned: number;

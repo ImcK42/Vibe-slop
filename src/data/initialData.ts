@@ -22,10 +22,19 @@ export function getYesterdayKey(todayKey: string = getTodayKey()): string {
   return getTodayKey(date);
 }
 
+export function getTwoDaysAgoKey(todayKey: string = getTodayKey()): string {
+  const [year, month, day] = todayKey.split('-').map(Number);
+  if (!year || !month || !day) return getOffsetDateKey(2);
+  const date = new Date(year, month - 1, day);
+  date.setDate(date.getDate() - 2);
+  return getTodayKey(date);
+}
+
 export function computeNextStreak(
   prevStreak: number,
   lastActiveDate: string,
-  today: string = getTodayKey()
+  today: string = getTodayKey(),
+  shieldAvailable = false
 ): number {
   if (lastActiveDate === today) {
     return Math.max(1, prevStreak);
@@ -33,7 +42,26 @@ export function computeNextStreak(
   if (lastActiveDate === getYesterdayKey(today)) {
     return Math.max(0, prevStreak) + 1;
   }
+  if (shieldAvailable && prevStreak > 0 && lastActiveDate === getTwoDaysAgoKey(today)) {
+    return Math.max(0, prevStreak) + 1;
+  }
   return 1;
+}
+
+export function getEffectiveStreak(
+  streakDays: number,
+  lastActiveDate: string,
+  today: string = getTodayKey(),
+  shieldAvailable = false
+): number {
+  if (!lastActiveDate) return 0;
+  if (lastActiveDate === today || lastActiveDate === getYesterdayKey(today)) {
+    return Math.max(0, streakDays);
+  }
+  if (shieldAvailable && streakDays > 0 && lastActiveDate === getTwoDaysAgoKey(today)) {
+    return Math.max(0, streakDays);
+  }
+  return 0;
 }
 
 export const TIMER_PRESETS: Record<

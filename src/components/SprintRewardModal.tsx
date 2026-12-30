@@ -122,6 +122,26 @@ export const SprintRewardModal: React.FC<SprintRewardModalProps> = ({
                 </span>
               </div>
             )}
+            {reward.relicBonus && reward.relicBonus > 0 && (
+              <div className="px-4 py-2.5 flex items-center justify-between gap-3">
+                <span className="text-sky-300/95 truncate">
+                  Реликвия: {reward.relicBonusName || 'Снаряжение 4★'}
+                </span>
+                <span className="font-mono tabular-nums text-sky-300 font-semibold shrink-0">
+                  +{reward.relicBonus}
+                </span>
+              </div>
+            )}
+            {reward.skillBonusSparks && reward.skillBonusSparks > 0 && (
+              <div className="px-4 py-2.5 flex items-center justify-between gap-3">
+                <span className="text-violet-300 truncate">
+                  Умение созвездия: {reward.skillBonusLabel || reward.companionName}
+                </span>
+                <span className="font-mono tabular-nums text-violet-300 font-semibold shrink-0">
+                  +{reward.skillBonusSparks}
+                </span>
+              </div>
+            )}
           </div>
 
           {/* Progress to Next Wish */}

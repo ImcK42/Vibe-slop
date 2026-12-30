@@ -19,20 +19,33 @@ import {
 import {
   computeNextStreak,
   createInitialStore,
+  getEffectiveStreak,
   getTodayKey,
+  getTwoDaysAgoKey,
   TIMER_PRESETS,
 } from './data/initialData';
 import {
   ANTI_ABUSE_RULES,
   createInitialGachaState,
-  formatBonusPct,
+  DUST_EXCHANGE_AMOUNT,
+  DUST_EXCHANGE_SPARKS,
   formatCountdown,
   getActiveCompanion,
   getActiveRotationInfo,
+  getCharacterLevel,
   getCompanionBonusPct,
   getConstellationLevel,
+  getEquippedRelic,
   getFriendshipInfo,
   getGachaItemById,
+  getIsoWeekKey,
+  getLevelUpDustCost,
+  getThreeStarRelicCount,
+  hasConstellationSkill,
+  isStreakShieldAvailable,
+  MAX_CHARACTER_LEVEL,
+  MAX_TOTAL_BONUS_PCT,
+  RELIC_3STAR_DUST,
   rollWishes,
   TEN_WISH_COST,
   WISH_COST,
@@ -55,6 +68,8 @@ const SFX_KEY = 'impuls_sfx_v1';
 const CHECK_IN_REWARD_WINDOW_MS = 60_000;
 const CHECK_IN_FOCUS_POINTS = 15;
 
+let pendingRelicMigrationNotice: string | null = null;
+
 function loadInitialStore(): StudyStore {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
@@ -64,29 +79,72 @@ function loadInitialStore(): StudyStore {
       return createInitialStore();
     }
     const base = createInitialStore();
+    const lastActiveDate =
+      typeof parsed.lastActiveDate === 'string' ? parsed.lastActiveDate : base.lastActiveDate;
+    const rawStreak = typeof parsed.streakDays === 'number' ? parsed.streakDays : base.streakDays;
+    let normalizedGacha = parsed.gacha
+      ? {
+          ...createInitialGachaState(),
+          ...parsed.gacha,
+          activeCompanionId:
+            typeof parsed.gacha.activeCompanionId === 'string' &&
+            parsed.gacha.activeCompanionId.length > 0
+              ? parsed.gacha.activeCompanionId
+              : 'char-noah',
+          friendshipSeconds:
+            parsed.gacha.friendshipSeconds && typeof parsed.gacha.friendshipSeconds === 'object'
+              ? parsed.gacha.friendshipSeconds
+              : {},
+          starDust:
+            typeof parsed.gacha.starDust === 'number' && Number.isFinite(parsed.gacha.starDust)
+              ? Math.max(0, Math.floor(parsed.gacha.starDust))
+              : 0,
+          characterLevels:
+            parsed.gacha.characterLevels && typeof parsed.gacha.characterLevels === 'object'
+              ? parsed.gacha.characterLevels
+              : {},
+          dailySkillTriggers:
+            parsed.gacha.dailySkillTriggers && typeof parsed.gacha.dailySkillTriggers === 'object'
+              ? parsed.gacha.dailySkillTriggers
+              : {},
+          streakShieldUsedWeek:
+            typeof parsed.gacha.streakShieldUsedWeek === 'string'
+              ? parsed.gacha.streakShieldUsedWeek
+              : undefined,
+        }
+      : createInitialGachaState();
+
+    // One-time migration: convert already-accumulated 3★ relic copies to 5 Star Dust each
+    if (parsed.gacha && !parsed.gacha.relicDustMigrated) {
+      const threeStarCopies = getThreeStarRelicCount(normalizedGacha.ownedCounts || {});
+      const bonusDust = threeStarCopies * RELIC_3STAR_DUST;
+      normalizedGacha = {
+        ...normalizedGacha,
+        starDust: (normalizedGacha.starDust || 0) + bonusDust,
+        relicDustMigrated: true,
+      };
+      if (bonusDust > 0) {
+        pendingRelicMigrationNotice = `Накопленные 3★ реликвии (${threeStarCopies} шт.) обменены на +${bonusDust} Звёздной пыли!`;
+      }
+    }
+
+    // Sanitize equipped 4★ relic slot
+    const equippedCheck = getEquippedRelic(normalizedGacha);
+    normalizedGacha = {
+      ...normalizedGacha,
+      equippedRelicId: equippedCheck ? equippedCheck.item.id : null,
+    };
+
+    const today = getTodayKey();
+    const shieldAvailable = isStreakShieldAvailable(normalizedGacha, today);
     return {
       lists: parsed.lists,
       tasks: parsed.tasks,
       sessions: Array.isArray(parsed.sessions) ? parsed.sessions : base.sessions,
       focusPoints: typeof parsed.focusPoints === 'number' ? parsed.focusPoints : base.focusPoints,
-      streakDays: typeof parsed.streakDays === 'number' ? parsed.streakDays : base.streakDays,
-      lastActiveDate:
-        typeof parsed.lastActiveDate === 'string' ? parsed.lastActiveDate : base.lastActiveDate,
-      gacha: parsed.gacha
-        ? {
-            ...createInitialGachaState(),
-            ...parsed.gacha,
-            activeCompanionId:
-              typeof parsed.gacha.activeCompanionId === 'string' &&
-              parsed.gacha.activeCompanionId.length > 0
-                ? parsed.gacha.activeCompanionId
-                : 'char-noah',
-            friendshipSeconds:
-              parsed.gacha.friendshipSeconds && typeof parsed.gacha.friendshipSeconds === 'object'
-                ? parsed.gacha.friendshipSeconds
-                : {},
-          }
-        : createInitialGachaState(),
+      streakDays: getEffectiveStreak(rawStreak, lastActiveDate, today, shieldAvailable),
+      lastActiveDate,
+      gacha: normalizedGacha,
     };
   } catch {
     return createInitialStore();
@@ -183,6 +241,8 @@ export default function App() {
     minuteSparks: number;
     companionBonus: number;
     companionBonusReason: string;
+    relicBonus: number;
+    relicBonusName: string;
     checkInSparks: number;
     friendshipSecondsAdded: number;
     startFriendshipLevel: number;
@@ -191,6 +251,8 @@ export default function App() {
     minuteSparks: 0,
     companionBonus: 0,
     companionBonusReason: '',
+    relicBonus: 0,
+    relicBonusName: '',
     checkInSparks: 0,
     friendshipSecondsAdded: 0,
     startFriendshipLevel: 1,
@@ -258,6 +320,15 @@ export default function App() {
     return () => window.clearInterval(id);
   }, []);
 
+  // Show one-time toast when old 3★ relic copies were converted to Star Dust
+  useEffect(() => {
+    if (pendingRelicMigrationNotice) {
+      const msg = pendingRelicMigrationNotice;
+      pendingRelicMigrationNotice = null;
+      showToast(msg);
+    }
+  }, []);
+
   const rotation = useMemo(
     () =>
       getActiveRotationInfo(
@@ -286,11 +357,24 @@ export default function App() {
 
   const totalSeconds = TIMER_PRESETS[timerPreset].minutes * 60;
   const isFocusSprintActive = isRunning && timerPreset !== 'break';
+  const activeCompanionForWindow = getActiveCompanion(store.gacha);
+  const activeConstellationForWindow = getConstellationLevel(
+    store.gacha,
+    activeCompanionForWindow.id
+  );
+  const windowBonusSkill = hasConstellationSkill(
+    activeCompanionForWindow,
+    activeConstellationForWindow,
+    'checkin_window_bonus'
+  );
+  const checkInRewardWindowMs =
+    CHECK_IN_REWARD_WINDOW_MS + (windowBonusSkill?.value || 0) * 1000;
+
   const isCheckInActive = checkInState !== null;
   const checkInHasReward = Boolean(
     checkInState &&
       checkInState.source === 'auto' &&
-      nowMs - checkInState.triggeredAt <= CHECK_IN_REWARD_WINDOW_MS
+      nowMs - checkInState.triggeredAt <= checkInRewardWindowMs
   );
 
   // Redirect away from gacha view if a focus sprint starts
@@ -314,6 +398,8 @@ export default function App() {
       minuteSparks: 0,
       companionBonus: 0,
       companionBonusReason: '',
+      relicBonus: 0,
+      relicBonusName: '',
       checkInSparks: 0,
       friendshipSecondsAdded: 0,
       startFriendshipLevel: getFriendshipInfo(startSec).level,
@@ -365,35 +451,127 @@ export default function App() {
 
       const currentStore = storeRef.current;
       const minutes = preset.minutes;
-      const basePoints = minutes <= 5 ? 20 : minutes <= 15 ? 45 : 70;
+      let basePoints = minutes <= 5 ? 20 : minutes <= 15 ? 45 : 70;
       const baseCompletionSparks = minutes <= 5 ? 40 : minutes <= 15 ? 110 : 200;
       const today = getTodayKey();
+      const shieldAvailable = isStreakShieldAvailable(currentStore.gacha, today);
+      const usedShieldNow =
+        shieldAvailable &&
+        currentStore.streakDays > 0 &&
+        currentStore.lastActiveDate === getTwoDaysAgoKey(today);
       const nextStreak = computeNextStreak(
         currentStore.streakDays,
         currentStore.lastActiveDate,
-        today
+        today,
+        shieldAvailable
       );
       const taskTitle = focusedTask?.title || 'Свободная фокус-сессия';
 
-      // Evaluate active companion completion bonus
+      // Evaluate active companion + equipped 4★ relic completion bonus (strictly capped at 20%)
       const companion = getActiveCompanion(currentStore.gacha);
       const constellation = getConstellationLevel(currentStore.gacha, companion.id);
-      const bonusPct = getCompanionBonusPct(companion, constellation);
-      let completionCompanionBonus = 0;
-      let completionBonusReason = '';
+      const charLevel = getCharacterLevel(currentStore.gacha, companion.id);
+      const bonusPct = getCompanionBonusPct(companion, constellation, charLevel);
+      const equippedRelicInfo = getEquippedRelic(currentStore.gacha);
 
-      if (companion.bonus && bonusPct > 0) {
-        const bt = companion.bonus.type;
-        const matches =
-          bt === 'any_sprint' ||
-          (bt === 'warmup_sprint' && minutes === 5) ||
-          (bt === 'long_sprint' && (minutes === 15 || minutes === 25)) ||
-          (bt === 'deep_sprint' && minutes === 25) ||
-          (bt === 'streak_active' && nextStreak >= 2);
-        if (matches) {
-          completionCompanionBonus = Math.round((baseCompletionSparks * bonusPct) / 100);
-          completionBonusReason = companion.bonus.label;
-        }
+      const compMatches = Boolean(
+        companion.bonus &&
+          bonusPct > 0 &&
+          (companion.bonus.type === 'any_sprint' ||
+            (companion.bonus.type === 'warmup_sprint' && minutes === 5) ||
+            (companion.bonus.type === 'long_sprint' && (minutes === 15 || minutes === 25)) ||
+            (companion.bonus.type === 'deep_sprint' && minutes === 25) ||
+            (companion.bonus.type === 'streak_active' && nextStreak >= 2))
+      );
+      const relicMatches = Boolean(
+        equippedRelicInfo &&
+          equippedRelicInfo.item.relicEffect?.type === 'deep_sprint' &&
+          minutes === 25
+      );
+      const compPart = compMatches ? bonusPct : 0;
+      const relicPart = relicMatches && equippedRelicInfo ? equippedRelicInfo.bonusPct : 0;
+      const effectiveCombinedPct = Math.min(MAX_TOTAL_BONUS_PCT, compPart + relicPart);
+      const totalCombinedSparks = Math.round((baseCompletionSparks * effectiveCombinedPct) / 100);
+      const completionCompanionBonus =
+        compPart > 0 && relicPart > 0
+          ? Math.round((baseCompletionSparks * Math.min(MAX_TOTAL_BONUS_PCT, compPart)) / 100)
+          : compPart > 0
+            ? totalCombinedSparks
+            : 0;
+      const completionRelicBonus = Math.max(0, totalCombinedSparks - completionCompanionBonus);
+      const completionBonusReason = compMatches && companion.bonus ? companion.bonus.label : '';
+      const completionRelicName =
+        completionRelicBonus > 0 && equippedRelicInfo ? equippedRelicInfo.item.name : '';
+
+      // Evaluate active companion unique constellation skills on sprint completion
+      const prevTriggers = currentStore.gacha.dailySkillTriggers || {};
+      const nextTriggers: Record<string, string> = { ...prevTriggers };
+      let skillBonusSparks = 0;
+      const skillLabels: string[] = [];
+
+      const firstLong = hasConstellationSkill(companion, constellation, 'first_long_sprint');
+      if (firstLong && minutes >= 15 && prevTriggers['first_long_sprint'] !== today) {
+        skillBonusSparks += firstLong.value || 20;
+        nextTriggers['first_long_sprint'] = today;
+        skillLabels.push(firstLong.title);
+      }
+
+      const firstDeep = hasConstellationSkill(companion, constellation, 'first_deep_sprint');
+      if (firstDeep && minutes === 25 && prevTriggers['first_deep_sprint'] !== today) {
+        skillBonusSparks += firstDeep.value || 25;
+        nextTriggers['first_deep_sprint'] = today;
+        skillLabels.push(firstDeep.title);
+      }
+
+      const firstWarmup = hasConstellationSkill(companion, constellation, 'first_warmup_sprint');
+      if (firstWarmup && minutes === 5 && prevTriggers['first_warmup_sprint'] !== today) {
+        skillBonusSparks += firstWarmup.value || 15;
+        nextTriggers['first_warmup_sprint'] = today;
+        skillLabels.push(firstWarmup.title);
+      }
+
+      const firstSprintDay = hasConstellationSkill(
+        companion,
+        constellation,
+        'first_sprint_day_sparks'
+      );
+      if (firstSprintDay && prevTriggers[`first_sprint:${companion.id}`] !== today) {
+        skillBonusSparks += firstSprintDay.value || 20;
+        nextTriggers[`first_sprint:${companion.id}`] = today;
+        skillLabels.push(firstSprintDay.title);
+      }
+
+      const streakFirstSprint = hasConstellationSkill(
+        companion,
+        constellation,
+        'streak_first_sprint'
+      );
+      if (
+        streakFirstSprint &&
+        nextStreak >= 2 &&
+        prevTriggers['streak_first_sprint'] !== today
+      ) {
+        skillBonusSparks += streakFirstSprint.value || 20;
+        nextTriggers['streak_first_sprint'] = today;
+        skillLabels.push(streakFirstSprint.title);
+      }
+
+      const tenMinFocus = hasConstellationSkill(companion, constellation, 'ten_min_focus');
+      if (tenMinFocus && minutes >= 10) {
+        const blocks = Math.floor(minutes / 10);
+        skillBonusSparks += blocks * (tenMinFocus.value || 10);
+        skillLabels.push(tenMinFocus.title);
+      }
+
+      const firstSprintPts = hasConstellationSkill(
+        companion,
+        constellation,
+        'first_sprint_points'
+      );
+      if (firstSprintPts && prevTriggers['first_sprint_points'] !== today) {
+        basePoints += firstSprintPts.value || 10;
+        nextTriggers['first_sprint_points'] = today;
+        skillLabels.push(`${firstSprintPts.title} (+${firstSprintPts.value || 10} очк.)`);
       }
 
       const pendingSparksFromTick = finalDelta?.sparksAdded || 0;
@@ -401,11 +579,17 @@ export default function App() {
         finalDelta && finalDelta.companionId === companion.id
           ? finalDelta.friendshipSecAdded
           : 0;
-      const totalAddedNow = baseCompletionSparks + completionCompanionBonus;
+      const totalAddedNow =
+        baseCompletionSparks +
+        completionCompanionBonus +
+        completionRelicBonus +
+        skillBonusSparks;
       const sparksAfter = currentStore.gacha.sparks + pendingSparksFromTick + totalAddedNow;
       const accum = sprintAccumRef.current;
       const totalCompanionBonus = accum.companionBonus + completionCompanionBonus;
+      const totalRelicBonus = accum.relicBonus + completionRelicBonus;
       const reasonLabel = completionBonusReason || accum.companionBonusReason;
+      const relicNameLabel = completionRelicName || accum.relicBonusName;
       const totalFriendshipSecAfter =
         (currentStore.gacha.friendshipSeconds?.[companion.id] || 0) + pendingFriendshipFromTick;
       const friendshipLevelAfter = getFriendshipInfo(totalFriendshipSecAfter).level;
@@ -417,9 +601,18 @@ export default function App() {
         completionBonus: baseCompletionSparks,
         companionBonus: totalCompanionBonus,
         companionBonusReason: reasonLabel || undefined,
+        relicBonus: totalRelicBonus > 0 ? totalRelicBonus : undefined,
+        relicBonusName: relicNameLabel || undefined,
+        skillBonusSparks: skillBonusSparks > 0 ? skillBonusSparks : undefined,
+        skillBonusLabel: skillLabels.length > 0 ? skillLabels.join(' · ') : undefined,
         checkInSparks: accum.checkInSparks,
         totalSparks:
-          accum.minuteSparks + baseCompletionSparks + totalCompanionBonus + accum.checkInSparks,
+          accum.minuteSparks +
+          baseCompletionSparks +
+          totalCompanionBonus +
+          totalRelicBonus +
+          skillBonusSparks +
+          accum.checkInSparks,
         pointsEarned: basePoints,
         sparksAfter,
         companionId: companion.id,
@@ -449,8 +642,16 @@ export default function App() {
         gacha: {
           ...prev.gacha,
           sparks: prev.gacha.sparks + totalAddedNow,
+          dailySkillTriggers: nextTriggers,
+          streakShieldUsedWeek: usedShieldNow
+            ? getIsoWeekKey(today)
+            : prev.gacha.streakShieldUsedWeek,
         },
       }));
+
+      if (usedShieldNow) {
+        showToast(`Сработал щит стрика (${companion.name}): серия ${nextStreak} дн. сохранена!`);
+      }
 
       setSprintReward(rewardSummary);
       resetSprintAccum(currentStore.gacha);
@@ -483,7 +684,8 @@ export default function App() {
           const currentStore = storeRef.current;
           const companion = getActiveCompanion(currentStore.gacha);
           const constellation = getConstellationLevel(currentStore.gacha, companion.id);
-          const bonusPct = getCompanionBonusPct(companion, constellation);
+          const charLevel = getCharacterLevel(currentStore.gacha, companion.id);
+          const bonusPct = getCompanionBonusPct(companion, constellation, charLevel);
 
           focusSecondsAccRef.current += elapsedWholeSec;
           const earnedMinutes = Math.floor(focusSecondsAccRef.current / 60);
@@ -493,18 +695,52 @@ export default function App() {
 
           const baseMinSparks = earnedMinutes * ANTI_ABUSE_RULES.SPARKS_PER_FOCUS_MINUTE;
           let bonusMinSparks = 0;
-          if (earnedMinutes > 0 && companion.bonus && bonusPct > 0) {
-            const bt = companion.bonus.type;
-            if (
-              bt === 'focus_minutes' ||
-              (bt === 'streak_active' && currentStore.streakDays >= 2)
-            ) {
-              const rawBonus = (baseMinSparks * bonusPct) / 100 + bonusFractionCarryRef.current;
+          if (earnedMinutes > 0) {
+            const nowToday = getTodayKey(new Date(now));
+            const shieldOk = isStreakShieldAvailable(currentStore.gacha, nowToday);
+            const compMatches = Boolean(
+              companion.bonus &&
+                bonusPct > 0 &&
+                (companion.bonus.type === 'focus_minutes' ||
+                  (companion.bonus.type === 'streak_active' &&
+                    getEffectiveStreak(
+                      currentStore.streakDays,
+                      currentStore.lastActiveDate,
+                      nowToday,
+                      shieldOk
+                    ) >= 2))
+            );
+            const equippedRelicInfo = getEquippedRelic(currentStore.gacha);
+            const relicMatches = Boolean(
+              equippedRelicInfo && equippedRelicInfo.item.relicEffect?.type === 'focus_minutes'
+            );
+            const compPart = compMatches ? bonusPct : 0;
+            const relicPart = relicMatches && equippedRelicInfo ? equippedRelicInfo.bonusPct : 0;
+            const effectiveCombinedPct = Math.min(MAX_TOTAL_BONUS_PCT, compPart + relicPart);
+            if (effectiveCombinedPct > 0) {
+              const rawBonus =
+                (baseMinSparks * effectiveCombinedPct) / 100 + bonusFractionCarryRef.current;
               bonusMinSparks = Math.floor(rawBonus + 1e-9);
               bonusFractionCarryRef.current = Math.max(0, rawBonus - bonusMinSparks);
               if (bonusMinSparks > 0) {
-                sprintAccumRef.current.companionBonus += bonusMinSparks;
-                sprintAccumRef.current.companionBonusReason = companion.bonus.label;
+                const compShare =
+                  compPart > 0 && relicPart > 0
+                    ? Math.min(
+                        bonusMinSparks,
+                        Math.round((bonusMinSparks * compPart) / (compPart + relicPart))
+                      )
+                    : compPart > 0
+                      ? bonusMinSparks
+                      : 0;
+                const relicShare = Math.max(0, bonusMinSparks - compShare);
+                if (compShare > 0 && companion.bonus) {
+                  sprintAccumRef.current.companionBonus += compShare;
+                  sprintAccumRef.current.companionBonusReason = companion.bonus.label;
+                }
+                if (relicShare > 0 && equippedRelicInfo) {
+                  sprintAccumRef.current.relicBonus += relicShare;
+                  sprintAccumRef.current.relicBonusName = equippedRelicInfo.item.name;
+                }
               }
             }
           }
@@ -743,14 +979,22 @@ export default function App() {
           ? 0
           : ANTI_ABUSE_RULES.SPARKS_UNVERIFIED_TASK
       : 0;
+    const shieldAvailable = isStreakShieldAvailable(store.gacha, today);
+    const usedShieldNow =
+      willComplete &&
+      shieldAvailable &&
+      store.streakDays > 0 &&
+      store.lastActiveDate === getTwoDaysAgoKey(today);
     const nextStreak = willComplete
-      ? computeNextStreak(store.streakDays, store.lastActiveDate, today)
+      ? computeNextStreak(store.streakDays, store.lastActiveDate, today, shieldAvailable)
       : store.streakDays;
 
-    // Companion passive bonus on task completion
+    // Companion + equipped 4★ relic bonus on task completion (strictly capped at 20%)
     const companion = getActiveCompanion(store.gacha);
     const constellation = getConstellationLevel(store.gacha, companion.id);
-    const bonusPct = getCompanionBonusPct(companion, constellation);
+    const charLevel = getCharacterLevel(store.gacha, companion.id);
+    const bonusPct = getCompanionBonusPct(companion, constellation, charLevel);
+    const equippedRelicInfo = getEquippedRelic(store.gacha);
     const isFirstTaskOfDay = !store.tasks.some(
       (t) =>
         t.id !== taskId &&
@@ -758,20 +1002,112 @@ export default function App() {
         t.completedAt &&
         getTodayKey(new Date(t.completedAt)) === today
     );
-    const hasCompletedSubtask = target.subtasks.some((s) => s.completed);
+    const completedSubtasksCount = target.subtasks.filter((s) => s.completed).length;
+    const hasCompletedSubtask = completedSubtasksCount > 0;
+    const compMatches = Boolean(
+      baseEarnedSparks > 0 &&
+        companion.bonus &&
+        bonusPct > 0 &&
+        ((companion.bonus.type === 'first_task_day' && isFirstTaskOfDay) ||
+          (companion.bonus.type === 'verified_task' && isVerified) ||
+          (companion.bonus.type === 'subtasks_task' && hasCompletedSubtask) ||
+          (companion.bonus.type === 'streak_active' && nextStreak >= 2))
+    );
+    const relicMatches = Boolean(
+      baseEarnedSparks > 0 &&
+        equippedRelicInfo &&
+        equippedRelicInfo.item.relicEffect?.type === 'any_task'
+    );
+    const compPart = compMatches ? bonusPct : 0;
+    const relicPart = relicMatches && equippedRelicInfo ? equippedRelicInfo.bonusPct : 0;
+    const effectiveCombinedPct = Math.min(MAX_TOTAL_BONUS_PCT, compPart + relicPart);
     let taskCompanionBonus = 0;
-    if (baseEarnedSparks > 0 && companion.bonus && bonusPct > 0) {
-      const bt = companion.bonus.type;
-      const matches =
-        (bt === 'first_task_day' && isFirstTaskOfDay) ||
-        (bt === 'verified_task' && isVerified) ||
-        (bt === 'subtasks_task' && hasCompletedSubtask) ||
-        (bt === 'streak_active' && nextStreak >= 2);
-      if (matches) {
-        taskCompanionBonus = Math.max(1, Math.round((baseEarnedSparks * bonusPct) / 100));
+    let taskRelicBonus = 0;
+    if (baseEarnedSparks > 0 && effectiveCombinedPct > 0) {
+      const totalCombinedSparks = Math.max(
+        1,
+        Math.round((baseEarnedSparks * effectiveCombinedPct) / 100)
+      );
+      taskCompanionBonus =
+        compPart > 0 && relicPart > 0
+          ? Math.round((baseEarnedSparks * Math.min(MAX_TOTAL_BONUS_PCT, compPart)) / 100)
+          : compPart > 0
+            ? totalCombinedSparks
+            : 0;
+      taskRelicBonus = Math.max(0, totalCombinedSparks - taskCompanionBonus);
+    }
+
+    // Evaluate active companion unique constellation skills on task completion
+    const prevTriggers = store.gacha.dailySkillTriggers || {};
+    const nextTriggers: Record<string, string> = { ...prevTriggers };
+    let skillBonusSparks = 0;
+    const skillLabels: string[] = [];
+
+    if (grantReward) {
+      const firstTaskSkill = hasConstellationSkill(
+        companion,
+        constellation,
+        'first_task_day_sparks'
+      );
+      if (firstTaskSkill && isFirstTaskOfDay && prevTriggers['first_task_day_sparks'] !== today) {
+        skillBonusSparks += firstTaskSkill.value || 15;
+        nextTriggers['first_task_day_sparks'] = today;
+        skillLabels.push(firstTaskSkill.title);
+      }
+
+      const firstVerifiedSkill = hasConstellationSkill(
+        companion,
+        constellation,
+        'first_verified_task'
+      );
+      if (
+        firstVerifiedSkill &&
+        isVerified &&
+        prevTriggers['first_verified_task'] !== today
+      ) {
+        skillBonusSparks += firstVerifiedSkill.value || 20;
+        nextTriggers['first_verified_task'] = today;
+        skillLabels.push(firstVerifiedSkill.title);
+      }
+
+      const fiveMinTaskSkill = hasConstellationSkill(
+        companion,
+        constellation,
+        'five_min_task_sparks'
+      );
+      if (fiveMinTaskSkill && (target.verifiedSeconds || 0) >= 300) {
+        skillBonusSparks += fiveMinTaskSkill.value || 15;
+        skillLabels.push(fiveMinTaskSkill.title);
+      }
+
+      const firstSubtaskSkill = hasConstellationSkill(
+        companion,
+        constellation,
+        'first_subtask_task'
+      );
+      if (
+        firstSubtaskSkill &&
+        hasCompletedSubtask &&
+        prevTriggers['first_subtask_task'] !== today
+      ) {
+        skillBonusSparks += firstSubtaskSkill.value || 15;
+        nextTriggers['first_subtask_task'] = today;
+        skillLabels.push(firstSubtaskSkill.title);
+      }
+
+      const threeSubtasksSkill = hasConstellationSkill(
+        companion,
+        constellation,
+        'three_subtasks_sparks'
+      );
+      if (threeSubtasksSkill && completedSubtasksCount >= 3) {
+        skillBonusSparks += threeSubtasksSkill.value || 10;
+        skillLabels.push(threeSubtasksSkill.title);
       }
     }
-    const earnedSparks = baseEarnedSparks + taskCompanionBonus;
+
+    const earnedSparks =
+      baseEarnedSparks + taskCompanionBonus + taskRelicBonus + skillBonusSparks;
     const pointsDelta = grantReward ? (isVerified ? 25 : isSpamBurst ? 2 : 6) : 0;
 
     setStore((prev) => ({
@@ -792,6 +1128,10 @@ export default function App() {
       gacha: {
         ...prev.gacha,
         sparks: prev.gacha.sparks + earnedSparks,
+        dailySkillTriggers: nextTriggers,
+        streakShieldUsedWeek: usedShieldNow
+          ? getIsoWeekKey(today)
+          : prev.gacha.streakShieldUsedWeek,
         quickCheckTimestamps:
           grantReward && !isVerified
             ? [...recentUnverified, now].slice(-12)
@@ -804,10 +1144,14 @@ export default function App() {
         const nextTodo = store.tasks.find((t) => t.id !== taskId && !t.completed);
         setFocusedTaskId(nextTodo ? nextTodo.id : null);
       }
-      const bonusNote =
-        taskCompanionBonus > 0
-          ? ` (+${taskCompanionBonus} бонус ${companion.name})`
-          : '';
+      const notes: string[] = [];
+      if (taskCompanionBonus > 0) notes.push(`+${taskCompanionBonus} ${companion.name}`);
+      if (taskRelicBonus > 0 && equippedRelicInfo) {
+        notes.push(`+${taskRelicBonus} ${equippedRelicInfo.item.name}`);
+      }
+      if (skillBonusSparks > 0) notes.push(`+${skillBonusSparks} ${skillLabels.join(', ')}`);
+      if (usedShieldNow) notes.push('щит стрика сохранён');
+      const bonusNote = notes.length > 0 ? ` (${notes.join(' · ')})` : '';
       if (alreadyRewarded) {
         showToast('Задача отмечена повторно (Искры за неё уже получены).');
       } else if (isVerified) {
@@ -981,25 +1325,55 @@ export default function App() {
     secondsSinceCheckInRef.current = 0;
     audioEngine.playSubtaskTick(soundEffectsEnabled);
 
+    const currentStore = storeRef.current;
+    const companion = getActiveCompanion(currentStore.gacha);
+    const constellation = getConstellationLevel(currentStore.gacha, companion.id);
+    const windowSkill = hasConstellationSkill(companion, constellation, 'checkin_window_bonus');
+    const effectiveWindowMs = CHECK_IN_REWARD_WINDOW_MS + (windowSkill?.value || 0) * 1000;
+    const effectiveWindowSec = Math.round(effectiveWindowMs / 1000);
+
     const isEligible =
       current !== null &&
       current.source === 'auto' &&
-      Date.now() - current.triggeredAt <= CHECK_IN_REWARD_WINDOW_MS;
+      Date.now() - current.triggeredAt <= effectiveWindowMs;
 
     if (isEligible) {
-      const currentStore = storeRef.current;
-      const companion = getActiveCompanion(currentStore.gacha);
-      const constellation = getConstellationLevel(currentStore.gacha, companion.id);
-      const bonusPct = getCompanionBonusPct(companion, constellation);
+      const today = getTodayKey();
+      const charLevel = getCharacterLevel(currentStore.gacha, companion.id);
+      const bonusPct = getCompanionBonusPct(companion, constellation, charLevel);
       const baseSparks = ANTI_ABUSE_RULES.SPARKS_CHECK_IN;
+      const shieldOk = isStreakShieldAvailable(currentStore.gacha, today);
       let bonusSparks = 0;
       if (
         companion.bonus &&
         bonusPct > 0 &&
         (companion.bonus.type === 'check_in' ||
-          (companion.bonus.type === 'streak_active' && currentStore.streakDays >= 2))
+          (companion.bonus.type === 'streak_active' &&
+            getEffectiveStreak(currentStore.streakDays, currentStore.lastActiveDate, today, shieldOk) >= 2))
       ) {
         bonusSparks = Math.round((baseSparks * bonusPct) / 100);
+      }
+
+      const prevTriggers = currentStore.gacha.dailySkillTriggers || {};
+      const nextTriggers: Record<string, string> = { ...prevTriggers };
+      let skillSparks = 0;
+      const skillLabels: string[] = [];
+
+      const firstCheckInSkill = hasConstellationSkill(companion, constellation, 'first_checkin_day');
+      if (firstCheckInSkill && prevTriggers['first_checkin_day'] !== today) {
+        skillSparks += firstCheckInSkill.value || 10;
+        nextTriggers['first_checkin_day'] = today;
+        skillLabels.push(firstCheckInSkill.title);
+      }
+
+      const longCheckInSkill = hasConstellationSkill(
+        companion,
+        constellation,
+        'checkin_in_long_sprint'
+      );
+      if (longCheckInSkill && (timerPreset === 'sprint' || timerPreset === 'deep')) {
+        skillSparks += longCheckInSkill.value || 8;
+        skillLabels.push(longCheckInSkill.title);
       }
 
       sprintAccumRef.current.checkInSparks += baseSparks;
@@ -1007,25 +1381,34 @@ export default function App() {
         sprintAccumRef.current.companionBonus += bonusSparks;
         sprintAccumRef.current.companionBonusReason = companion.bonus?.label || '';
       }
+      if (skillSparks > 0) {
+        sprintAccumRef.current.companionBonus += skillSparks;
+        sprintAccumRef.current.companionBonusReason =
+          skillLabels.join(', ') || sprintAccumRef.current.companionBonusReason;
+      }
 
-      const totalCheckInSparks = baseSparks + bonusSparks;
+      const totalCheckInSparks = baseSparks + bonusSparks + skillSparks;
       setStore((prev) => ({
         ...prev,
         focusPoints: prev.focusPoints + CHECK_IN_FOCUS_POINTS,
         gacha: {
           ...prev.gacha,
           sparks: prev.gacha.sparks + totalCheckInSparks,
+          dailySkillTriggers: nextTriggers,
         },
       }));
+      const extras: string[] = [];
+      if (bonusSparks > 0) extras.push(`+${bonusSparks} ${companion.name}`);
+      if (skillSparks > 0) extras.push(`+${skillSparks} ${skillLabels.join(', ')}`);
       showToast(
-        bonusSparks > 0
-          ? `Якорь подтверждён! +${CHECK_IN_FOCUS_POINTS} очков и +${totalCheckInSparks} Искр (+${bonusSparks} ${companion.name})`
+        extras.length > 0
+          ? `Якорь подтверждён! +${CHECK_IN_FOCUS_POINTS} очков и +${totalCheckInSparks} Искр (${extras.join(' · ')})`
           : `Якорь подтверждён! +${CHECK_IN_FOCUS_POINTS} очков и +${totalCheckInSparks} Искр`
       );
     } else if (current?.source === 'manual') {
       showToast('Проверка фокуса пройдена (ручная проверка не даёт наград).');
     } else {
-      showToast('Фокус подтверждён (окно награды 60 сек истекло).');
+      showToast(`Фокус подтверждён (окно награды ${effectiveWindowSec} сек истекло).`);
     }
   };
 
@@ -1099,6 +1482,79 @@ export default function App() {
     showToast(`Активный спутник: ${item.name}`);
   };
 
+  const handleEquipRelic = (relicId: string | null) => {
+    if (relicId === null) {
+      setStore((prev) => ({
+        ...prev,
+        gacha: { ...prev.gacha, equippedRelicId: null },
+      }));
+      showToast('Реликвия снята.');
+      return;
+    }
+    const item = getGachaItemById(relicId);
+    if (!item || item.type !== 'relic' || item.rarity !== 4 || !item.relicEffect) return;
+    if ((store.gacha.ownedCounts[relicId] || 0) <= 0) {
+      showToast('Сначала выбейте эту реликвию в молитвах.');
+      return;
+    }
+    setStore((prev) => ({
+      ...prev,
+      gacha: { ...prev.gacha, equippedRelicId: relicId },
+    }));
+    showToast(`Надета реликвия: ${item.name}`);
+  };
+
+  const handleExchangeSparksForDust = () => {
+    if (store.gacha.sparks < DUST_EXCHANGE_SPARKS) {
+      showToast(`Не хватает Искр (нужно ${DUST_EXCHANGE_SPARKS}).`);
+      return;
+    }
+    setStore((prev) => {
+      if (prev.gacha.sparks < DUST_EXCHANGE_SPARKS) return prev;
+      return {
+        ...prev,
+        gacha: {
+          ...prev.gacha,
+          sparks: prev.gacha.sparks - DUST_EXCHANGE_SPARKS,
+          starDust: (prev.gacha.starDust || 0) + DUST_EXCHANGE_AMOUNT,
+        },
+      };
+    });
+    showToast(`Обмен выполнен: −${DUST_EXCHANGE_SPARKS} Искр → +${DUST_EXCHANGE_AMOUNT} Звёздной пыли`);
+  };
+
+  const handleLevelUpCharacter = (itemId: string) => {
+    const item = getGachaItemById(itemId);
+    if (!item || item.type !== 'character') return;
+    if ((store.gacha.ownedCounts[itemId] || 0) <= 0) return;
+    const currentLevel = getCharacterLevel(store.gacha, itemId);
+    if (currentLevel >= MAX_CHARACTER_LEVEL) return;
+    const cost = getLevelUpDustCost(currentLevel);
+    const dust = store.gacha.starDust || 0;
+    if (dust < cost) {
+      showToast(`Не хватает Звёздной пыли (нужно ${cost}).`);
+      return;
+    }
+    setStore((prev) => {
+      const lvl = getCharacterLevel(prev.gacha, itemId);
+      const lvlCost = getLevelUpDustCost(lvl);
+      const prevDust = prev.gacha.starDust || 0;
+      if (lvl >= MAX_CHARACTER_LEVEL || prevDust < lvlCost) return prev;
+      return {
+        ...prev,
+        gacha: {
+          ...prev.gacha,
+          starDust: prevDust - lvlCost,
+          characterLevels: {
+            ...(prev.gacha.characterLevels || {}),
+            [itemId]: lvl + 1,
+          },
+        },
+      };
+    });
+    showToast(`${item.name} повышен(а) до ур. ${currentLevel + 1}! (+0,3% к бонусу Искр)`);
+  };
+
   const handleHeaderAddClick = () => {
     if (activeView !== 'tasks') {
       setActiveView('tasks');
@@ -1109,7 +1565,25 @@ export default function App() {
   };
 
   // Summary metrics
-  const todayKey = getTodayKey();
+  const todayKey = getTodayKey(new Date(nowMs));
+  const shieldAvailableToday = isStreakShieldAvailable(store.gacha, todayKey);
+  const effectiveStreak = getEffectiveStreak(
+    store.streakDays,
+    store.lastActiveDate,
+    todayKey,
+    shieldAvailableToday
+  );
+
+  // Reset stored streak when the calendar date passes without activity
+  useEffect(() => {
+    setStore((prev) => {
+      const shieldOk = isStreakShieldAvailable(prev.gacha, todayKey);
+      const nextStreak = getEffectiveStreak(prev.streakDays, prev.lastActiveDate, todayKey, shieldOk);
+      if (nextStreak === prev.streakDays) return prev;
+      return { ...prev, streakDays: nextStreak };
+    });
+  }, [todayKey]);
+
   const todayMinutes = useMemo(
     () =>
       store.sessions
@@ -1137,15 +1611,6 @@ export default function App() {
           : 'Прогресс';
 
   const availableWishes = Math.floor(store.gacha.sparks / WISH_COST);
-  const activeCompanion = getActiveCompanion(store.gacha);
-  const activeCompanionConstellation = getConstellationLevel(store.gacha, activeCompanion.id);
-  const activeCompanionBonusPct = getCompanionBonusPct(
-    activeCompanion,
-    activeCompanionConstellation
-  );
-  const activeCompanionFriendship = getFriendshipInfo(
-    store.gacha.friendshipSeconds?.[activeCompanion.id] || 0
-  );
 
   return (
     <div className="min-h-screen flex bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100">
@@ -1351,6 +1816,9 @@ export default function App() {
               onAdvancePhasePreview={handleAdvancePhasePreview}
               onWish={handleWish}
               onSelectCompanion={handleSelectCompanion}
+              onEquipRelic={handleEquipRelic}
+              onExchangeSparksForDust={handleExchangeSparksForDust}
+              onLevelUpCharacter={handleLevelUpCharacter}
               nearestTask={nearestTask}
               onStartNearestSprint={handleStartNearestSprint}
               onStartFocusToEarn={() => {
@@ -1368,7 +1836,7 @@ export default function App() {
               lists={store.lists}
               sessions={store.sessions}
               focusPoints={store.focusPoints}
-              streakDays={store.streakDays}
+              streakDays={effectiveStreak}
               onJumpToList={(listId) => {
                 setSelectedListId(listId);
                 setActiveView('tasks');

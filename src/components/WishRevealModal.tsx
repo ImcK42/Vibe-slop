@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { Sparkles, X, Star, Compass, BookOpen, Flame, Feather, Clock, Bookmark } from 'lucide-react';
 import { GachaPullResult, GachaRarity } from '../types/study';
-import { getGachaItemById, getRarityMeta } from '../data/gachaData';
+import { getGachaItemById, getRarityMeta, RELIC_3STAR_DUST } from '../data/gachaData';
 import { audioEngine } from '../utils/audioEngine';
 
 interface WishRevealModalProps {
@@ -174,6 +174,11 @@ export const WishRevealModal: React.FC<WishRevealModalProps> = ({
                   <p className="text-xs text-slate-300 leading-relaxed pt-1">
                     {singleItem.description}
                   </p>
+                  {singleResult.starDustAwarded && singleResult.starDustAwarded > 0 && (
+                    <p className="text-xs font-mono font-semibold text-teal-300 pt-1">
+                      Копия после С6: +{singleResult.starDustAwarded} Звёздной пыли
+                    </p>
+                  )}
                 </div>
               </div>
             ) : (
@@ -194,8 +199,23 @@ export const WishRevealModal: React.FC<WishRevealModalProps> = ({
                   <p className="text-xs text-slate-400 mt-1">{singleItem.title}</p>
                 </div>
                 <p className="text-xs text-slate-300">{singleItem.description}</p>
+                {singleItem.type === 'relic' && singleItem.rarity === 4 && singleItem.relicEffect && (
+                  <div className="rounded-lg bg-slate-950/90 border border-violet-500/40 px-3.5 py-2.5 text-left space-y-1">
+                    <div className="text-xs font-semibold text-violet-300">
+                      {singleItem.relicEffect.shortHint}
+                    </div>
+                    <div className="text-[11px] text-slate-400">
+                      Снаряжение: можно надеть на активного спутника в коллекции (бонус входит в общий потолок 20%).
+                    </div>
+                  </div>
+                )}
+                {singleItem.type === 'relic' && singleItem.rarity === 3 && (
+                  <p className="text-xs font-mono font-semibold text-teal-300">
+                    +{singleResult.starDustAwarded ?? RELIC_3STAR_DUST} Звёздной пыли
+                  </p>
+                )}
                 {singleResult.refundSparks > 0 && (
-                  <p className="text-xs font-mono text-teal-300">
+                  <p className="text-xs font-mono text-amber-300/90">
                     Кэшбэк звёздного блеска: +{singleResult.refundSparks} Искр
                   </p>
                 )}
@@ -289,17 +309,23 @@ export const WishRevealModal: React.FC<WishRevealModalProps> = ({
                     </div>
                     <div className="text-xs font-semibold text-white truncate">{item.name}</div>
                     <div className="text-[11px] text-slate-300 truncate">
-                      {res.fiftyFiftyOutcome
-                        ? res.fiftyFiftyOutcome === 'won'
-                          ? 'Победа 50/50'
-                          : res.fiftyFiftyOutcome === 'lost'
-                            ? 'Проигрыш 50/50'
-                            : '100% гарант'
-                        : res.isNew
-                          ? 'Новое'
-                          : item.type === 'character'
-                            ? `Созв. ${res.constellationLevel}`
-                            : `+${res.refundSparks} Искр`}
+                      {item.type === 'relic' && item.rarity === 3
+                        ? `+${res.starDustAwarded ?? RELIC_3STAR_DUST} пыли · +${res.refundSparks} Искр`
+                        : item.type === 'relic' && item.rarity === 4 && item.relicEffect
+                          ? `+${item.relicEffect.basePct}% · ${item.relicEffect.label}`
+                          : res.starDustAwarded && res.starDustAwarded > 0
+                            ? `+${res.starDustAwarded} пыли (после С6)`
+                            : res.fiftyFiftyOutcome
+                              ? res.fiftyFiftyOutcome === 'won'
+                                ? 'Победа 50/50'
+                                : res.fiftyFiftyOutcome === 'lost'
+                                  ? 'Проигрыш 50/50'
+                                  : '100% гарант'
+                              : res.isNew
+                                ? 'Новое'
+                                : item.type === 'character'
+                                  ? `Созв. ${res.constellationLevel}`
+                                  : `+${res.refundSparks} Искр`}
                     </div>
                   </div>
                 </div>

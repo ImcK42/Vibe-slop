@@ -4,8 +4,11 @@ import { GachaState, StudyTask } from '../types/study';
 import {
   formatBonusPct,
   getActiveCompanion,
+  getC6FrameClass,
+  getCharacterLevel,
   getCompanionBonusPct,
   getConstellationLevel,
+  getEquippedRelic,
   getFriendshipInfo,
   getRarityMeta,
   getWishDeficit,
@@ -34,7 +37,10 @@ export const GachaCard: React.FC<GachaCardProps> = ({
   const companion = getActiveCompanion(gacha);
   const meta = getRarityMeta(companion.rarity);
   const constellation = getConstellationLevel(gacha, companion.id);
-  const bonusPct = getCompanionBonusPct(companion, constellation);
+  const charLevel = getCharacterLevel(gacha, companion.id);
+  const c6FrameClass = getC6FrameClass(companion, constellation);
+  const bonusPct = getCompanionBonusPct(companion, constellation, charLevel);
+  const equippedRelic = getEquippedRelic(gacha);
   const friendshipSeconds = gacha.friendshipSeconds?.[companion.id] || 0;
   const friendship = getFriendshipInfo(friendshipSeconds);
 
@@ -62,7 +68,7 @@ export const GachaCard: React.FC<GachaCardProps> = ({
       {/* Active Companion Showcase */}
       <div className="px-4 pb-3 flex items-start gap-3.5">
         <div
-          className={`w-18 h-24 rounded-lg overflow-hidden border ${meta.borderClass} shrink-0 bg-slate-800`}
+          className={`w-18 h-24 rounded-lg overflow-hidden border ${meta.borderClass} ${c6FrameClass} shrink-0 bg-slate-800`}
         >
           {companion.image && (
             <img
@@ -83,6 +89,7 @@ export const GachaCard: React.FC<GachaCardProps> = ({
               {constellation > 0 && (
                 <span className="ml-1 font-mono text-[11px] text-slate-300">С{constellation}</span>
               )}
+              <span className="ml-1 font-mono text-[11px] text-amber-300/90">Ур.{charLevel}</span>
             </div>
             <div className="font-display text-base font-semibold text-white truncate">
               {companion.name}
@@ -97,6 +104,12 @@ export const GachaCard: React.FC<GachaCardProps> = ({
           {companion.bonus && (
             <div className="text-[11px] text-teal-300 truncate">
               +{formatBonusPct(bonusPct)} Искр · {companion.bonus.label}
+            </div>
+          )}
+          {equippedRelic && equippedRelic.item.relicEffect && (
+            <div className="text-[11px] text-violet-300 truncate">
+              {equippedRelic.item.name} · +{formatBonusPct(equippedRelic.bonusPct)}{' '}
+              {equippedRelic.item.relicEffect.label}
             </div>
           )}
 

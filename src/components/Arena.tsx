@@ -5,6 +5,9 @@ import { TIMER_PRESETS } from '../data/initialData';
 import {
   ANTI_ABUSE_RULES,
   getActiveCompanion,
+  getC6FrameClass,
+  getCharacterLevel,
+  getConstellationLevel,
   getWishDeficit,
   WISH_COST,
 } from '../data/gachaData';
@@ -45,6 +48,10 @@ export const Arena: React.FC<ArenaProps> = (p) => {
   const { gacha, focusedTask } = p;
   // Во время спринта на сцене спутник, а не баннер: крутки не отвлекают
   const hero = p.isFocusSprintActive ? getActiveCompanion(gacha) : p.bannerCharacter;
+  const heroConstellation = hero ? getConstellationLevel(gacha, hero.id) : 0;
+  const heroOwned = hero ? (gacha.ownedCounts[hero.id] || 0) > 0 : false;
+  const heroLevel = hero ? getCharacterLevel(gacha, hero.id) : 1;
+  const heroC6Frame = hero && heroOwned ? getC6FrameClass(hero, heroConstellation) : '';
   const progress = p.totalSeconds > 0 ? (p.totalSeconds - p.secondsLeft) / p.totalSeconds : 0;
   const nextSubtask = focusedTask?.subtasks.find((s) => !s.completed);
   const pulls = Math.floor(gacha.sparks / WISH_COST);
@@ -131,14 +138,21 @@ export const Arena: React.FC<ArenaProps> = (p) => {
         </div>
       </div>
 
-      <div className="md:col-span-5 relative min-h-80 md:min-h-[26rem] flex flex-col justify-end">
+      <div className={`md:col-span-5 relative min-h-80 md:min-h-[26rem] flex flex-col justify-end ${heroC6Frame}`}>
         {hero?.image && (
           <img src={hero.image} alt={hero.name} className="absolute inset-0 w-full h-full object-cover object-top" />
         )}
         <div aria-hidden="true" className="absolute inset-0 bg-gradient-to-t from-slate-950 via-slate-950/30 to-transparent" />
         <div className="relative p-5 space-y-3">
           <div>
-            <p className="font-display text-2xl font-bold text-white">{hero?.name}</p>
+            <p className="font-display text-2xl font-bold text-white flex items-baseline gap-2">
+              <span>{hero?.name}</span>
+              {heroOwned && (
+                <span className="font-mono text-xs font-medium text-amber-300">
+                  Ур.{heroLevel} · С{heroConstellation}
+                </span>
+              )}
+            </p>
             <p className="text-xs text-slate-200">
               {p.isFocusSprintActive ? 'Рядом, пока идёт спринт' : `На баннере. Гарант 5★: ${gacha.pity5} из 90`}
             </p>
